@@ -1,0 +1,22 @@
+# secrets and local state
+.env
+.env.*
+*.key
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# generated build output
+data/vectors.json
+data/chat_history.json
+
+# source data never goes in the repo
+data/export.xlsx
+data/*.xlsx
+
+# os
+.DS_Store

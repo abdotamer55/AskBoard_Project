@@ -1,0 +1,10 @@
+[project]
+name = "askboard"
+version = "0.1.0"
+description = "Ask a question over insight cards and get an answer with citations, a refusal, or one clarifying question."
+requires-python = ">=3.10"
+dependencies = []
+license = { text = "MIT" }
+
+[tool.unittest]
+start-dir = "tests"
