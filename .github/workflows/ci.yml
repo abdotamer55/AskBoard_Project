@@ -1,0 +1,21 @@
+# owner: A (M0) | runs the tests on every push and pull request | empty on purpose? no, this one is complete.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile every module
+        run: python -m compileall -q askboard tools tests
+      - name: Run the tests
+        run: python -m unittest discover -s tests -v
