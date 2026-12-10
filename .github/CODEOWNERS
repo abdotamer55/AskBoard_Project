@@ -1,0 +1,45 @@
+# CODEOWNERS - one lane per path.
+#
+# A = Abdelrhman Tamer (@abdotamer55): data prep, vocabulary, build, embeddings, retrieval
+# B = teammate 1: Arabic normalization, spec extraction, model interface, Analyst
+# C = teammate 2: contracts, Critic and checks, compute tool, pipeline, API, tests, eval
+#
+# The two TODO handles below are placeholders. Replace them with the real GitHub
+# handles right after each teammate accepts the invite, otherwise GitHub cannot
+# request their review.
+
+*                           @abdotamer55
+
+/askboard/cards.py          @abdotamer55
+/askboard/embed.py          @abdotamer55
+/askboard/retrieval.py      @abdotamer55
+/askboard/agents/retriever.py  @abdotamer55
+/tools/build_cards.py       @abdotamer55
+/tools/mine.py              @abdotamer55
+/data/                      @abdotamer55
+/fixtures/                  @abdotamer55
+/docs/ARCHITECTURE.md       @abdotamer55
+
+/askboard/lang.py           @TODO-teammate-1
+/askboard/spec.py           @TODO-teammate-1
+/askboard/llm.py            @TODO-teammate-1
+/askboard/agents/analyst.py @TODO-teammate-1
+/askboard/guardrails/untrusted.py  @TODO-teammate-1
+/prompts/                   @TODO-teammate-1
+/tests/test_analyst_contract.py    @TODO-teammate-1
+
+/askboard/models.py         @TODO-teammate-2
+/askboard/config.py         @TODO-teammate-2
+/askboard/trace.py          @TODO-teammate-2
+/askboard/pipeline.py       @TODO-teammate-2
+/askboard/serve.py          @TODO-teammate-2
+/askboard/agents/critic.py  @TODO-teammate-2
+/askboard/guardrails/validate.py   @TODO-teammate-2
+/askboard/guardrails/budget.py     @TODO-teammate-2
+/tools/compute.py           @TODO-teammate-2
+/eval/                      @TODO-teammate-2
+/tests/test_critic_contract.py     @TODO-teammate-2
+/tests/test_pipeline_contract.py   @TODO-teammate-2
+/tests/test_api_contract.py        @TODO-teammate-2
+/docs/DEMO_SCRIPT.md        @TODO-teammate-2
+/docs/TEST_RESULTS.md       @TODO-teammate-2
