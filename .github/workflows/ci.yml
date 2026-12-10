@@ -1,4 +1,4 @@
-# owner: A (M0) | runs the tests on every push and pull request | empty on purpose? no, this one is complete.
+# owner: A (M0) | runs the tests on every push and pull request
 name: ci
 
 on:
