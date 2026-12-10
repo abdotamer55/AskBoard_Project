@@ -1,1 +1,26 @@
-# owner: A | 20 to 30 rows of fake data so C can build the compute tool before the real extract is ready | empty on purpose, this file is filled by A
+Type,Price,Bedrooms,Bathrooms,Area,Furnished,Level,Compound,Payment_Option,Delivery_Date,Delivery_Term,City
+Apartment,5800000.0,2.0,3.0,160.0,No,Ground,Eastown,Cash,Ready to move,Semi Finished,New Cairo - El Tagamoa
+Apartment,3185300.0,3.0,2.0,108.0,No,Ground,Unknown,Cash or Installment,Unknown,Finished,North Coast
+Apartment,1650000.0,2.0,2.0,144.0,No,1,Zayed 2000,Unknown Payment,Ready to move,Finished,Sheikh Zayed
+Apartment,2100000.0,3.0,2.0,168.0,No,3,Gardenia,Cash,Ready to move,Finished,6th of October
+Apartment,2500000.0,2.0,1.0,143.0,Unknown,5,Madinaty,Cash,Unknown,Finished,Madinaty
+Apartment,1950000.0,2.0,2.0,103.0,No,Ground,IL Bosco City,Cash or Installment,2025,Not Finished,New Cairo - El Tagamoa
+Chalet,370000.0,3.0,2.0,133.0,No,1,Telal North Coast,Cash or Installment,Unknown,Finished,North Coast
+Duplex,4000000.0,4.0,4.0,298.0,No,3,ABHA,Installment,Ready to move,Semi Finished,Sheikh Zayed
+Penthouse,5360000.0,4.0,4.0,219.0,Unknown,Highest,October Plaza Sodic,Installment,Ready to move,Not Finished,6th of October
+Apartment,3000000.0,3.0,3.0,175.0,No,2,Madinaty,Cash,Ready to move,Finished,Madinaty
+Apartment,4100000.0,3.0,3.0,274.0,Unknown,2,Unknown,Unknown Payment,Unknown,Semi Finished,New Cairo - El Tagamoa
+Twin House,20000000.0,4.0,4.0,323.0,No,Unknown,Marassi,Cash,Ready to move,Unknown ,North Coast
+Apartment,3000000.0,3.0,2.0,140.0,No,Ground,Beverly Hills,Cash,Ready to move,Finished,Sheikh Zayed
+Apartment,1400000.0,3.0,2.0,151.0,No,2,Unknown,Cash,Ready to move,Semi Finished,6th of October
+Apartment,1450000.0,2.0,1.0,78.0,No,4,Madinaty,Cash,Ready to move,Finished,Madinaty
+Apartment,2950000.0,3.0,3.0,202.0,No,2,Mountain View Hyde Park,Installment,Ready to move,Semi Finished,New Cairo - El Tagamoa
+Chalet,3100000.0,2.0,2.0,95.0,No,2,Unknown,Cash or Installment,Unknown,Finished,North Coast
+Apartment,2200000.0,3.0,2.0,190.0,No,2,Unknown,Cash,Ready to move,Finished,Sheikh Zayed
+Apartment,1250000.0,3.0,2.0,140.0,No,3,Unknown,Unknown Payment,Unknown,Unknown ,6th of October
+Apartment,3200000.0,3.0,3.0,175.0,No,4,Madinaty,Cash,Ready to move,Finished,Madinaty
+Duplex,4700000.0,3.0,3.0,236.0,No,3,Mountain View Hyde Park,Cash,Ready to move,Finished,New Cairo - El Tagamoa
+Chalet,1100000.0,3.0,2.0,110.0,Yes,1,Al Shorouk,Unknown Payment,Unknown,Unknown ,North Coast
+Apartment,1600000.0,3.0,2.0,200.0,Unknown,4,Unknown,Cash or Installment,Ready to move,Finished,Sheikh Zayed
+Apartment,1225000.0,3.0,3.0,175.0,Unknown,1,Unknown,Cash or Installment,2022,Semi Finished,6th of October
+Apartment,2350000.0,3.0,3.0,143.0,No,6,Madinaty,Cash or Installment,Ready to move,Finished,Madinaty

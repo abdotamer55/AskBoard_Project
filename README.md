@@ -30,6 +30,20 @@ A question enters at the HTTP API, gets normalized and turned into a `Spec`, and
 
 `web/` is the existing frontend. It is not owned by any lane and must not be modified: the API returns the result in the shape the frontend already expects.
 
+## Data and cards
+
+`data/` is the only source of numbers. Nothing in an answer may come from anywhere else.
+
+- `data/egypt_houses.csv` - the extract the cards are built on: 25,111 property listings, 12 columns, taken from `abdotamer55/Egypt-Houses-Price` (`data/Egypt_Houses_Cleaned.csv`). No personal data, only listing attributes, so it is committed and every recipe can be re-run.
+- `data/cards/HS-001.md` to `HS-006.md` - the six insight cards, one file each, for project `egypt_houses`. The set came from the Tally repo's card work; the questions are the same and the numbers are recomputed from the extract, because Tally's cards were built on invented demo data. `data/cards/README.md` has the mapping and the format.
+- `data/vocabulary.yaml` - every metric and dimension in the extract, with Arabic (fusha and Egyptian colloquial) and English synonyms, and the aggregation each metric uses (contract 11).
+- `fixtures/cards_fixture.md` - three of those cards verbatim, in one file, so lanes B and C can build before the rest lands.
+- `fixtures/sales_fixture.csv` - 25 real rows from the extract, five each from the five biggest cities, so the compute tool has something to group.
+
+Every card carries a `recipe`: the table, aggregation, value column or expression, filters and
+group-by that produce its headline number. The recipe is the contract between a card and the data.
+If a recipe and a number disagree, the card is wrong.
+
 ## How to run
 
 ```bash

@@ -1,2 +1,68 @@
-# owner: A | every metric and dimension from the Excel, with its Arabic and English synonyms (contract 11) | empty on purpose, this file is filled by A
+# owner: A | every metric and dimension in the extract, with Arabic (fusha and
+# Egyptian colloquial) and English synonyms (contract 11).
+#
+# The extract is data/egypt_houses.csv: 25,111 listings, 12 columns.
+# A metric that is not listed here is "not covered" and must not be guessed at
+# (contract 11). The `agg` value is the aggregation the compute tool applies.
 
+metrics:
+  median_price_egp:
+    ar: [سعر الطلب, وسيط السعر, وسيط سعر الطلب, الأسعار, سعر الوحدة, سعر العقار, الوحدة بكام, العقار بكام]
+    en: [price, asking price, median price, unit price, property price, how much]
+    agg: median
+    unit: EGP
+  mean_price_egp:
+    ar: [متوسط السعر, متوسط الأسعار, المعدل]
+    en: [average price, mean price]
+    agg: mean
+    unit: EGP
+  median_price_per_sqm_egp:
+    ar: [سعر المتر, سعر المتر المربع, سعر المتر في, المتر بكام, سعر المتر المربع في]
+    en: [price per sqm, price per square metre, price per square meter, price per m2, psqm]
+    agg: median
+    unit: EGP per m2
+  unit_type_share_pct:
+    ar: [نسبة, حصة, نسبة الوحدات, نسبة الشقق, توزيع الأنواع, نسبة كل نوع, أكتر نوع]
+    en: [share, mix, percentage of listings, unit type mix, type share]
+    agg: share
+    unit: percent
+  listing_count:
+    ar: [عدد الوحدات, عدد الإعلانات, عدد العقارات, كام وحدة, كام عقار]
+    en: [count, listings, number of listings, how many units, how many listings]
+    agg: count
+    unit: listings
+
+dimensions:
+  City:
+    ar: [المدينة, مدن, المحافظة, المحافظات, المنطقة, المناطق, مدينة, محافظة, منطقة]
+    en: [city, cities, area, town, location]
+  Type:
+    ar: [نوع الوحدة, النوع, نوع العقار, شقة, شقق, فيلا, فيلل, فيلا مستقلة, شاليه, شاليهات, تاون هاوس, توين هاوس, دوبلكس, بنتهاوس, ستوديو, الوحدات]
+    en: [type, unit type, property type, apartment, apartments, villa, villas, chalet, chalets, town house, twin house, duplex, penthouse, studio]
+  Bedrooms:
+    ar: [عدد الغرف, غرف النوم, غرفة, غرف, أوض, اوض, أوضة]
+    en: [bedrooms, bedrooms count, rooms, beds]
+  Bathrooms:
+    ar: [الحمامات, عدد الحمامات, حمام, حمامات]
+    en: [bathrooms, baths]
+  Area:
+    ar: [المساحة, مساحة, الأمتار, متر, متر مربع, مساحة الوحدة]
+    en: [area, size, square metres, sqm, m2]
+  Furnished:
+    ar: [مفروش, غير مفروش, الفرش, التسليم مفروش]
+    en: [furnished, unfurnished, furniture]
+  Level:
+    ar: [الدور, الطابق, الدور الأرضي, الطوابق]
+    en: [level, floor, storey]
+  Compound:
+    ar: [الكمبوند, كومبوند, التجمع, القرية, المشروع, اسم الكمبوند]
+    en: [compound, project, development, village]
+  Payment_Option:
+    ar: [طريقة الدفع, الدفع, كاش, الكاش, نقدا, تقسيط, بالتقسيط, التقسيط]
+    en: [payment, payment option, cash, installment, instalment, installments]
+  Delivery_Term:
+    ar: [التشطيب, التسليم, متشطب, نص تشطيب, نصف تشطيب, على الطوب, طوب أحمر, المحارة, حالة التسليم]
+    en: [delivery term, finishing, finished, semi finished, core and shell, not finished]
+  Delivery_Date:
+    ar: [موعد التسليم, تاريخ التسليم, استلام, جاهز للاستلام, تسليم فوري, التسليم امتى]
+    en: [delivery date, handover, ready to move, delivery]
