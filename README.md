@@ -24,9 +24,9 @@ A question enters at the HTTP API, gets normalized and turned into a `Spec`, and
 
 | Lane | Owner | Folders and files | What that lane delivers |
 | --- | --- | --- | --- |
-| A | Abdelrhman (repo owner) | `askboard/cards.py`, `askboard/embed.py`, `askboard/retrieval.py`, `askboard/agents/retriever.py`, `tools/build_cards.py`, `tools/mine.py`, `data/`, `fixtures/` | The data: Excel, insights, KPIs, the vocabulary, the card build, the embeddings and `vectors.json`, and the Retriever |
-| B | teammate 1 | `askboard/lang.py`, `askboard/spec.py`, `askboard/llm.py`, `askboard/agents/analyst.py`, `askboard/guardrails/untrusted.py`, `prompts/` | Arabic normalization, spec extraction, the model interface, the Analyst and its prompts |
-| C | teammate 2 | `askboard/models.py`, `askboard/config.py`, `askboard/trace.py`, `askboard/pipeline.py`, `askboard/serve.py`, `askboard/agents/critic.py`, `askboard/guardrails/validate.py`, `askboard/guardrails/budget.py`, `tools/compute.py`, `eval/`, `tests/`, `web/` | The contracts, the Critic and the checks, the compute tool, the pipeline, the API, the tests and the golden set, the demo |
+| A | Abdelrhman Tamer (repo owner) | `askboard/cards.py`, `askboard/embed.py`, `askboard/retrieval.py`, `askboard/agents/retriever.py`, `tools/build_cards.py`, `tools/mine.py`, `data/`, `fixtures/` | The data: Excel, insights, KPIs, the vocabulary, the card build, the embeddings and `vectors.json`, and the Retriever |
+| B | Ibrahim Mohamed | `askboard/lang.py`, `askboard/spec.py`, `askboard/llm.py`, `askboard/agents/analyst.py`, `askboard/guardrails/untrusted.py`, `prompts/` | Arabic normalization, spec extraction, the model interface, the Analyst and its prompts |
+| C | Mohamed Waleed Adly | `askboard/models.py`, `askboard/config.py`, `askboard/trace.py`, `askboard/pipeline.py`, `askboard/serve.py`, `askboard/agents/critic.py`, `askboard/guardrails/validate.py`, `askboard/guardrails/budget.py`, `tools/compute.py`, `eval/`, `tests/`, `web/` | The contracts, the Critic and the checks, the compute tool, the pipeline, the API, the tests and the golden set, the demo |
 
 `web/` is the existing frontend. It is not owned by any lane and must not be modified: the API returns the result in the shape the frontend already expects.
 
