@@ -125,6 +125,7 @@ __all__ = [
     "load_cards",
     "parse_card",
     "parse_cards",
+    "parse_yaml",
     "read_frontmatter",
     "read_sections",
     "validate_against_vocabulary",
@@ -231,7 +232,7 @@ def read_frontmatter(text: str, origin: str = "<string>") -> dict[str, Any]:
     """
     lines = text.splitlines()
     start, end = _frontmatter_bounds(lines, origin)
-    data = _parse_yaml(lines[start:end], origin)
+    data = parse_yaml(lines[start:end], origin)
     if not isinstance(data, dict):
         raise CardError(f"{origin}: frontmatter is not a mapping")
     return data
@@ -286,7 +287,7 @@ def validate_against_vocabulary(
         text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise CardError(f"cannot read {path}: {error}") from error
-    vocabulary = _parse_yaml(text.splitlines(), str(path))
+    vocabulary = parse_yaml(text.splitlines(), str(path))
     if not isinstance(vocabulary, dict):
         raise CardError(f"{path}: not a mapping")
 
@@ -464,7 +465,7 @@ def _has_frontmatter(text: str) -> bool:
     return True
 
 
-def _parse_yaml(lines: list[str], origin: str) -> Any:
+def parse_yaml(lines: list[str], origin: str) -> Any:
     entries: list[tuple[int, str]] = []
     for raw in lines:
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -479,6 +480,9 @@ def _parse_yaml(lines: list[str], origin: str) -> Any:
     if index != len(entries):
         raise CardError(f"{origin}: unexpected indentation near {entries[index][1]!r}")
     return value
+
+
+_parse_yaml = parse_yaml  # kept so a branch that imported the old private name still runs
 
 
 def _parse_node(
