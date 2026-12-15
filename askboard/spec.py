@@ -1,3 +1,4 @@
+# owner: B | extract a Spec from the question using the vocabulary (contract 9)
 """استخراج Spec من السؤال بقواعد ثابتة (من غير LLM)، فالنتيجة نفسها كل مرة."""
 
 from __future__ import annotations
@@ -7,8 +8,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-# دالة داخلية في ملف Lane A؛ تتبدل أول ما يوفر دالة عامة لقراءة القاموس
-from askboard.cards import _parse_yaml
+from askboard.cards import parse_yaml
 from askboard.lang import detect_language, normalize
 from askboard.models import Spec
 
@@ -33,6 +33,15 @@ _UNSUPPORTED = [
     "ايجار", "للايجار", "rent", "rental", "عايد", "ربح", "ارباح", "roi", "profit",
     "مبيعات", "sales", "تمويل عقاري", "mortgage", "ضريبه", "tax",
 ]
+
+# مفاتيح محتملة داخل vocabulary.yaml لتعريف المدن ومرادفاتها
+_VOCAB_CITY_KEYS = ("cities", "city_aliases", "locations", "regions", "areas")
+
+# مؤشرات وجود ذكر لمكان/منطقة في السؤال
+_LOCATION_CUES = (
+    "مدينة", "مدينه", "محافظة", "محافظه", "منطقة", "منطقه", "حي", "كمبوند",
+    "في", "بـ", "بالـ", "city", "area", "district", "compound", "in",
+)
 
 # قيم الفلاتر: القاموس فيه أسماء الأبعاد بس مش قيمها
 _VALUES = {
@@ -106,40 +115,97 @@ def _canon(text: str) -> str:
 @lru_cache(maxsize=1)
 def load_vocabulary() -> dict:
     path = _DATA / "vocabulary.yaml"
-    return _parse_yaml(path.read_text(encoding="utf-8-sig").splitlines(), str(path))
+    return parse_yaml(path.read_text(encoding="utf-8-sig").splitlines(), str(path))
+
+
+def _collect_aliases(node: object, table: dict[str, tuple[str, str]]) -> None:
+    if isinstance(node, dict):
+        for canonical, raw_aliases in node.items():
+            if not isinstance(canonical, str):
+                continue
+            canon_val = canonical.strip()
+            if not canon_val or canon_val == "Unknown":
+                continue
+            aliases: list[str] = [canon_val]
+            if isinstance(raw_aliases, dict):
+                for sub_key in ("ar", "en", "aliases"):
+                    sub_val = raw_aliases.get(sub_key)
+                    if isinstance(sub_val, list):
+                        aliases.extend(str(a) for a in sub_val if isinstance(a, (str, int, float)))
+            elif isinstance(raw_aliases, list):
+                aliases.extend(str(a) for a in raw_aliases if isinstance(a, (str, int, float)))
+            elif isinstance(raw_aliases, str):
+                aliases.append(raw_aliases)
+            for alias in aliases:
+                key = _canon(alias)
+                if len(key.strip()) >= 2:
+                    table[key] = ("City", canon_val)
+    elif isinstance(node, list):
+        for item in node:
+            if isinstance(item, str) and item.strip() and item.strip() != "Unknown":
+                key = _canon(item)
+                if len(key.strip()) >= 2:
+                    table[key] = ("City", item.strip())
 
 
 @lru_cache(maxsize=1)
 def _value_aliases() -> tuple:
     """(alias, dimension, value) مرتبة من الأطول للأقصر."""
-    table = {}
+    table: dict[str, tuple[str, str]] = {}
+    vocabulary = load_vocabulary()
+
+    for key in _VOCAB_CITY_KEYS:
+        if key in vocabulary:
+            _collect_aliases(vocabulary[key], table)
+
+    dimensions = vocabulary.get("dimensions")
+    if isinstance(dimensions, dict):
+        for key in _VOCAB_CITY_KEYS:
+            if key in dimensions:
+                _collect_aliases(dimensions[key], table)
+
     with (_DATA / "egypt_houses.csv").open(encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):  # أسماء المدن الإنجليزية من البيانات نفسها
-            city = row["City"].strip()
+        for row in csv.DictReader(handle):
+            city = (row.get("City") or "").strip()
             if len(city) >= 3 and city != "Unknown":
-                table[_canon(city)] = ("City", city)
+                table.setdefault(_canon(city), ("City", city))
+
     for dimension, values in _VALUES.items():
         for value, aliases in values.items():
             for alias in [value, *aliases]:
-                table[_canon(alias)] = (dimension, value)
+                key = _canon(alias)
+                if dimension == "City":
+                    table.setdefault(key, (dimension, value))
+                else:
+                    table[key] = (dimension, value)
+
     return tuple(sorted(((a, *t) for a, t in table.items()), key=lambda x: -len(x[0])))
 
 
-def _filters(text: str) -> dict[str, str]:
+def _filters(text: str) -> tuple[dict[str, str], bool]:
     found: dict[str, set[str]] = {}
     rest = text
+    matched_city_token = False
+
     for alias, dimension, value in _value_aliases():
         if alias in rest:
             found.setdefault(dimension, set()).add(value)
-            rest = rest.replace(alias, " | ")  # الأطول يستهلك النص فلا يتطابق الأقصر جواه
+            if dimension == "City":
+                matched_city_token = True
+            rest = rest.replace(alias, " | ")
+
     for dimension, (words, dual) in _ROOMS.items():
         numbers = set(re.findall(rf" (\d+) (?:{words})(?= )", text))
         if re.search(rf" (?:{dual})(?= )", text):
             numbers.add("2")
         if numbers:
             found[dimension] = numbers
-    # قيمتين لنفس البعد معناها مقارنة: منفلترش بواحدة منهم
-    return {d: next(iter(v)) for d, v in found.items() if len(v) == 1}
+
+    filters = {d: next(iter(v)) for d, v in found.items() if len(v) == 1}
+    has_unmatched_city = ("City" not in filters) and (
+        matched_city_token or any(f" {_strip(normalize(cue))} " in text for cue in _LOCATION_CUES)
+    )
+    return filters, has_unmatched_city
 
 
 def _has(text: str, phrases: list[str]) -> bool:
@@ -151,7 +217,7 @@ def extract(question: str) -> Spec:
     vocabulary = load_vocabulary()
     text = _canon(question)
     language = detect_language(question)
-    filters = _filters(text)
+    filters, has_unmatched_city = _filters(text)
 
     def result(metric=None, missing=(), unsupported=None) -> Spec:
         agg = vocabulary["metrics"][metric]["agg"] if metric else None
@@ -161,14 +227,18 @@ def extract(question: str) -> Spec:
         if _canon(term) in text:
             return result(unsupported=term)
 
+    missing_fields: list[str] = []
+    if has_unmatched_city:
+        missing_fields.append("city")
+
     for name in _PRIORITY:
         entry = vocabulary["metrics"][name]
         if _has(text, entry["ar"] + entry["en"] + _EXTRA_METRICS.get(name, [])):
-            return result(metric=name)
+            return result(metric=name, missing=missing_fields)
 
-    about_housing = bool(filters) or any(
+    about_housing = bool(filters) or has_unmatched_city or any(
         _has(text, d["ar"] + d["en"]) for d in vocabulary["dimensions"].values()
     )
     if about_housing:
-        return result(missing=["metric"])
-    return result(unsupported="unknown")  # سؤال بره الموضوع
+        return result(missing=["metric", *missing_fields])
+    return result(unsupported="unknown")

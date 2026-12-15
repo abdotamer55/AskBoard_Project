@@ -1,7 +1,7 @@
 # owner: B | tests for askboard/spec.py (contract 9)
 import unittest
 
-from askboard.spec import extract
+from askboard.spec import extract, load_vocabulary
 
 
 class SpecTests(unittest.TestCase):
@@ -49,6 +49,19 @@ class SpecTests(unittest.TestCase):
         spec = extract("عايز شقة في المعادي")
         self.assertEqual(spec.missing, ["metric"])
         self.assertIsNone(spec.unsupported)
+
+    def test_unmatched_city_adds_missing_city_without_silent_fallback(self):
+        spec = extract("متوسط سعر المتر في المنصورة كام؟")
+        self.assertEqual(spec.metric, "median_price_per_sqm_egp")
+        self.assertEqual(spec.filters, {})
+        self.assertIn("city", spec.missing)
+        self.assertIsNone(spec.unsupported)
+
+    def test_vocabulary_loads_expected_sections(self):
+        vocab = load_vocabulary()
+        self.assertIsInstance(vocab, dict)
+        self.assertIn("metrics", vocab)
+        self.assertIn("dimensions", vocab)
 
     def test_unsupported(self):
         self.assertIsNotNone(extract("سعر الإيجار في المعادي").unsupported)
