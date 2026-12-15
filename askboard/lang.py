@@ -24,7 +24,7 @@ _TABLE = str.maketrans(
     }
 )
 
-_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")        # 1,000,000 -> 1000000
+_THOUSANDS = re.compile(r"(?<=\d)[,،](?=\d{3}(?!\d))")
 _PUNCT = re.compile(r"[؟?،,؛;!:\"'()\[\]{}«»“”/\\]")       # ترقيم يتحول لمسافة
 _DOT = re.compile(r"(?<!\d)\.|\.(?!\d)")                    # أي نقطة غير العشرية
 _ARABIC = re.compile(r"[\u0621-\u064A\u0671-\u06D3]")
