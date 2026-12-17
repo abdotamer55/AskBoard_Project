@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/askboard-banner.png" alt="AskBoard — Ask your data. Trust every number." width="100%">
+</p>
+
 <div dir="rtl">.
 
 </div>
@@ -69,3 +73,4 @@ This is the M0 skeleton. The folder tree, the contracts, the CI workflow and the
 - `docs/CONTRACTS.md` - the 12 shared contracts (8 original plus 4 new) and the frontend API contract.
 - `CONTRIBUTING.md` - branches, pull requests, and how a contract changes.
 - `CODEOWNERS` - path to owner, enforced by GitHub review requests.
+
