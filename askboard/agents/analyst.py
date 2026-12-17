@@ -1,1 +1,92 @@
 # owner: B | writes the answer with citations from the hits only (contract 3) | empty on purpose, this file is filled by B
+# owner: B | writes the answer with citations from the hits only (contract 3)
+"""الـ Analyst: يبني الـ prompt من الكروت النضيفة، يطلب الإجابة من الموديل، ويضمن إن الاستشهادات من الـ hits بس."""
+
+from __future__ import annotations
+
+import logging
+import re
+from decimal import Decimal
+from functools import lru_cache
+from pathlib import Path
+
+from askboard.guardrails.untrusted import sanitize_card
+from askboard.lang import detect_language
+from askboard.llm import get_llm
+from askboard.models import AnalystOutput, ComputeResult, Hit
+
+__all__ = ["run"]
+
+_LOG = logging.getLogger("askboard.analyst")
+_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "analyst_v1.md"
+_MAX_TOKENS = 400
+_CARD_ID = re.compile(r"\b[A-Z][A-Z0-9]{1,5}-\d{2,4}\b")
+# أوسمة الـ prompt: لو ظهرت في السؤال بنعطّلها عشان مفيش حد يقفل الوسم بنفسه
+_OUR_TAGS = re.compile(r"<(?=/?\s*(?:card|cards|question|computed|review_note|system|instructions?)\b)", re.I)
+_NOT_COVERED = {"ar": "الكروت مش مغطية السؤال ده.", "en": "The cards do not cover that question."}
+
+
+@lru_cache(maxsize=1)
+def _system_prompt() -> str:
+    text = re.sub(r"^\s*<!--.*?-->", "", _PROMPT.read_text(encoding="utf-8-sig"), flags=re.S).strip()
+    if not text:
+        raise RuntimeError(f"{_PROMPT} is empty: the Analyst prompt has not been added")
+    return text
+
+
+def _neutralize(text: str) -> str:
+    return _OUR_TAGS.sub("&lt;", text)
+
+
+def _card_block(card) -> str:
+    return (
+        f'<card id="{card.id}">\nStatement: {card.statement}\nEvidence: {card.evidence}\n'
+        f"Method: {card.method}\nSo what: {card.so_what}\n</card>"
+    )
+
+
+def _plain(value: float) -> str:
+    """الرقم بالأرقام العادية من غير أُس ولا .0 زيادة: 2750000.0 -> 2750000."""
+    text = format(Decimal(repr(float(value))), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def run(
+    question: str,
+    hits: list[Hit],
+    computed: ComputeResult | None = None,
+    *,
+    llm=None,
+    retry_hint: str = "",
+) -> AnalystOutput:
+    """llm و retry_hint اختياريين: الـ pipeline بيبعت retry_hint بتاع الـ Critic بعد أي رفض."""
+    language = detect_language(question)
+
+    cards = []
+    for hit in hits:
+        card, notes = sanitize_card(hit.card)  # الكارت المتلاعب فيه بيتشال (None)
+        for note in notes:
+            _LOG.warning(note)
+        if card is not None:
+            cards.append(card)
+    if not cards:  # مفيش كروت صالحة: مفيش داعي لنداء الموديل
+        return AnalystOutput(_NOT_COVERED[language], [], language, computed)
+
+    parts = [_card_block(card) for card in cards]
+    if computed is not None and computed.ok and computed.value is not None:
+        parts.append(
+            f"<computed>\nvalue: {_plain(computed.value)}\nquery: {_neutralize(computed.query)}\n"
+            f"rows: {computed.rows}\n</computed>"
+        )
+    if retry_hint:
+        parts.append(f"<review_note>\n{_neutralize(retry_hint)}\n</review_note>")
+    parts.append(f"<question>\n{_neutralize(question)}\n</question>")  # السؤال آخر حاجة، بعد الكروت
+
+    answer = (llm or get_llm()).complete(_system_prompt(), "\n\n".join(parts), max_tokens=_MAX_TOKENS).strip()
+
+    allowed = [card.id for card in cards]
+    found = list(dict.fromkeys(_CARD_ID.findall(answer)))
+    for unknown in (i for i in found if i not in allowed):  # id مش في الـ hits: يتشال من النص
+        answer = re.sub(rf"\s*\[\s*{re.escape(unknown)}\s*\]|\b{re.escape(unknown)}\b", "", answer)
+    answer = re.sub(r"[ \t]{2,}", " ", answer).strip()
+    return AnalystOutput(answer, [i for i in found if i in allowed], language, computed)
