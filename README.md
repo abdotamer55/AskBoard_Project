@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/askboard-banner.png" alt="AskBoard — Ask your data. Trust every number." width="100%">
+</p>
+
 <div dir="rtl">.
 
 </div>
