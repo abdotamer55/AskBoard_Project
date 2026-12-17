@@ -2,27 +2,100 @@
   <img src="assets/askboard-banner.png" alt="AskBoard — Ask your data. Trust every number." width="100%">
 </p>
 
-<div dir="rtl">.
-
-</div>
-
 # AskBoard
 
 AskBoard answers questions about a fixed set of insight cards. It never invents a number: every figure in an answer has to appear in a card that the answer cites, and when the cards do not cover the question the system refuses or asks one clarifying question instead of guessing.
 
+The three lanes are merged. The pipeline, the Critic, the compute tool, the API and the golden-set eval are in `main`, the suite runs offline on the mock in about a second, and the only thing that changes between a test run and a real answer is which `LLM` sits behind the interface.
+
 The project is built by three people in parallel lanes. The contracts in `docs/CONTRACTS.md` are what the lanes talk to each other through, and `CODEOWNERS` decides who edits which file.
 
-## What it does
+## What it answers, and what it refuses
 
-- Takes a question in Arabic or English, normalizes it, and extracts a spec (metric, aggregation, filters).
-- Retrieves the cards that match, using BM25 plus embeddings, and reports a coverage score.
-- Writes an answer with citations, using only the retrieved cards.
-- Verifies the answer before it leaves: every number must be in a cited card, every citation must resolve, and the answer must answer the question.
-- Returns one of three things: an answer, a refusal with a reason, or one clarification question. Every run leaves a trace.
+Every run returns exactly one of three things, and the JSON says which one without you parsing the text:
 
-## Architecture in one paragraph
+| Outcome | When it happens | What comes back |
+| --- | --- | --- |
+| An answer | The cards cover the question | the answer with `[HS-002]` citations, `refused: false`, `needs_clarification: false` |
+| A refusal | Coverage is below `MIN_COVERAGE`, the metric is not in the vocabulary, or no card carries the number | `refused: true` and a `refusal_reason` from the closed list |
+| One question | The question is about this data but a required slot is missing | the question itself in `answer`, with `needs_clarification: true` |
 
-A question enters at the HTTP API, gets normalized and turned into a `Spec`, and goes to the Retriever, which searches the card store and returns ranked `Hit`s with a coverage score. If coverage is too low the pipeline refuses before spending a model call. Otherwise the Analyst writes an answer with citations from those hits only, the Critic checks it against the cards, and the pipeline either accepts it or retries up to three rounds inside a token budget. The whole thing is Python 3.10+ with the standard library only: the model sits behind one interface, so tests and CI run offline on a mock, and the only external pieces are the insight cards themselves and an optional API key.
+On the current card set:
+
+- `What is the median asking price across the market?` gets an answer from HS-001, coverage 1.00.
+- `إيه وسيط سعر المتر للشقق؟` gets an answer from HS-006, coverage 1.00.
+- `إيه الوضع في السوق؟` gets one question back: the metric and the city are both missing.
+- `Who is the best player?` is refused. The metric is not in the vocabulary, and no card is offered as a near miss.
+- `What is the rental yield in Cairo?` is refused. `rental` is not covered by any metric in `data/vocabulary.yaml`.
+
+## How it works
+
+```
+question (Arabic or English)
+   |
+   |  askboard/lang.py          normalize: hamza, taa marbuta, Arabic digits, diacritics
+   |  askboard/spec.py          Spec: metric, agg, filters, language, missing, unsupported
+   v
+Spec ──> askboard/agents/retriever.py
+   |         askboard/retrieval.py: search(question, k) + coverage(question, hits)
+   |         askboard/embed.py: the card vector store behind that search
+   |
+   |  hits: list[Hit] (card, score, coverage) + coverage: 0..1
+   v
+pipeline refusal gate: coverage < MIN_COVERAGE -> refuse, no model call spent
+   |
+   v
+tools/compute.py            only when a card does not state the slice the spec asks for
+   |
+   v
+askboard/agents/analyst.py  prompt = the clean cards + the question
+   |                        AnalystOutput: answer, citations, language
+   v
+askboard/agents/critic.py   Verdict: accepted, or reasons from the closed list
+   |
+   v
+PipelineResult: answer | refusal | clarification, with rounds, tokens and a trace
+```
+
+- **The spec is deterministic.** `spec.py` reads the question with rules, not a model, so the same question gives the same `Spec` every time: metric, aggregation, filters, language, and the slots that are missing.
+- **Retrieval is hybrid.** BM25 over the card text always runs. When `data/vectors.json` exists, is current and was built by the embedder running now, cosine similarity is mixed in at 0.6 BM25 and 0.4 vectors, each half normalised by its own maximum. Without a usable store the vector half is skipped and BM25 runs at full weight, so a fresh clone and CI get the same correct behaviour with no setup.
+- **The gate is free.** A question the cards do not cover is refused before a single token is spent.
+- **The model never computes.** When the number is not in a card, `tools/compute.py` runs the recipe read-only over allowed columns, with a row and a time limit, and the Analyst quotes the value unchanged. A failed query comes back as `ok=False`, not as an exception.
+- **The Critic has the last word.** It accepts or rejects against a closed list of reasons: `no_citation`, `unknown_card`, `number_not_in_card`, `stale_card`, `missing_so_what`, `off_question`, `empty_answer`. A rejection goes back to the Analyst as a `retry_hint`, at most `MAX_ROUNDS` rounds inside a `MAX_TOKENS` budget, and `BudgetExceeded` is raised, never swallowed.
+- **The trace is the interface.** Every run records the steps `spec`, `retrieve`, `compute`, `analyze`, `critique`, `finalize`. The frontend, the eval and the tests read from the trace only.
+
+## The cards, and where the numbers come from
+
+`data/` is the only source of numbers. Nothing in an answer may come from anywhere else.
+
+- `data/egypt_houses.csv` - the extract the cards are built on: 25,111 property listings, 12 columns, taken from `abdotamer55/Egypt-Houses-Price` (`data/Egypt_Houses_Cleaned.csv`). No personal data, only listing attributes, so it is committed and every recipe can be re-run.
+- `data/cards/HS-001.md` to `HS-006.md` - the six insight cards, one file each, for project `egypt_houses`.
+
+| Card | Question it answers |
+| --- | --- |
+| HS-001 | median asking price across the market |
+| HS-002 | which city has the highest price per m2 |
+| HS-003 | how far a big city sits below the top one |
+| HS-004 | the unit type mix |
+| HS-005 | cash against installment asking price |
+| HS-006 | price per m2 by unit type |
+
+A card is a markdown file: YAML frontmatter, then `## Statement`, `## Evidence`, `## Method` and `## So what`, plus an optional Arabic block that repeats the same digits character for character so an Arabic answer can be checked against the card.
+
+Every card carries a `recipe`: the table, aggregation, value column or expression, filters and group-by that produce its headline number. The recipe is the contract between a card and the data. If a recipe and a number disagree, the card is wrong.
+
+That is checkable, so it is checked:
+
+```bash
+python tools/build_cards.py           # re-run every recipe, assert the figures, rebuild the vectors
+python tools/build_cards.py --check   # the same check, write nothing
+```
+
+The build re-runs each recipe against the CSV, formats the result the way the card does, and asserts the figure appears in the Statement. Evidence lines tagged `(same recipe, filter City=Sheikh Zayed)` are re-run with that filter substituted and checked the same way. It never writes card text: a card is written by a person, and the build only proves the numbers. Exit 0 means every card agrees with the data, 1 means a card disagrees, 2 means a card or the CSV could not be read.
+
+`tools/mine.py` goes the other way: for every metric, dimension and group with enough rows it computes the number a card would carry, keeps the combinations that say something, and prints them as candidate questions for a person to review. It never writes a card.
+
+`data/vocabulary.yaml` holds every metric and dimension in the extract with Arabic (fusha and Egyptian colloquial) and English synonyms and the aggregation each metric uses. A metric that is not in it is "not covered" and is refused, never replaced by the nearest guess.
 
 ## Who owns what
 
@@ -32,45 +105,61 @@ A question enters at the HTTP API, gets normalized and turned into a `Spec`, and
 | B | Ibrahim Mohamed | `askboard/lang.py`, `askboard/spec.py`, `askboard/llm.py`, `askboard/agents/analyst.py`, `askboard/guardrails/untrusted.py`, `prompts/` | Arabic normalization, spec extraction, the model interface, the Analyst and its prompts |
 | C | Mohamed Waleed Adly | `askboard/models.py`, `askboard/config.py`, `askboard/trace.py`, `askboard/pipeline.py`, `askboard/serve.py`, `askboard/agents/critic.py`, `askboard/guardrails/validate.py`, `askboard/guardrails/budget.py`, `tools/compute.py`, `eval/`, `tests/`, `web/` | The contracts, the Critic and the checks, the compute tool, the pipeline, the API, the tests and the golden set, the demo |
 
-`web/` is the existing frontend. It is not owned by any lane and must not be modified: the API returns the result in the shape the frontend already expects.
-
-## Data and cards
-
-`data/` is the only source of numbers. Nothing in an answer may come from anywhere else.
-
-- `data/egypt_houses.csv` - the extract the cards are built on: 25,111 property listings, 12 columns, taken from `abdotamer55/Egypt-Houses-Price` (`data/Egypt_Houses_Cleaned.csv`). No personal data, only listing attributes, so it is committed and every recipe can be re-run.
-- `data/cards/HS-001.md` to `HS-006.md` - the six insight cards, one file each, for project `egypt_houses`. The set came from the Tally repo's card work; the questions are the same and the numbers are recomputed from the extract, because Tally's cards were built on invented demo data. `data/cards/README.md` has the mapping and the format.
-- `data/vocabulary.yaml` - every metric and dimension in the extract, with Arabic (fusha and Egyptian colloquial) and English synonyms, and the aggregation each metric uses (contract 11).
-- `fixtures/cards_fixture.md` - three of those cards verbatim, in one file, so lanes B and C can build before the rest lands.
-- `fixtures/sales_fixture.csv` - 25 real rows from the extract, five each from the five biggest cities, so the compute tool has something to group.
-
-Every card carries a `recipe`: the table, aggregation, value column or expression, filters and
-group-by that produce its headline number. The recipe is the contract between a card and the data.
-If a recipe and a number disagree, the card is wrong.
+`web/` is the existing frontend. It is not owned by any lane and was not modified: the API returns the result in the shape the frontend already expects.
 
 ## How to run
 
 ```bash
 git clone https://github.com/abdotamer55/AskBoard_Project.git
 cd AskBoard_Project
-python -m unittest discover -s tests -v
+
+python -m unittest discover -s tests -v    # the whole suite, offline, on the mock
+python tools/build_cards.py                # the cards still agree with the data
+python -m askboard.serve                   # the API the frontend talks to
+python eval/run_eval.py                    # the golden set, with the numbers
 ```
 
-Later, once the stubs are in, the API runs with:
+Python 3.10 or newer, standard library only: there is nothing to install. A model key is optional and goes in the environment, never in the repo. With no key the mock answers out of the prompt it was given, which is what CI and the tests use.
 
-```bash
-python -m askboard.serve
+`python -m askboard.serve` prints the URL it is listening on and serves the frontend contract:
+
+```
+POST /api/ask      {"question": "...", "project": "askboard"}  ->  PipelineResult
+GET  /api/health
+GET  /api/history?limit=20
 ```
 
-No dependencies to install: Python 3.10 or newer, standard library only. Any model key goes in `.env` (never committed).
+`PipelineResult` keeps the snake_case names, so the frontend maps nothing: `answer`, `citations`, `refused`, `refusal_reason`, `needs_clarification`, `rounds`, `tokens_used`, `trace`. A clarification arrives as plain text in `answer` with `needs_clarification: true`, and any error comes back as `{"error": "..."}` with a 400 or a 500.
 
-## Status
+## The eval
 
-This is the M0 skeleton. The folder tree, the contracts, the CI workflow and the ownership rules are in place, and every module file exists but is empty except for one header line naming its owner. Nothing is implemented yet, so the tests discover zero cases and CI stays green. Each lane fills its own files and adds its own test cases.
+`eval/golden.jsonl` is the golden set: one case per line, and every case has exactly one expected outcome, an answer, a refusal or a clarification. A case that expects an answer also names the cards that must be cited and, where the number is fixed, the value.
+
+```jsonl
+{"q": "إيه أعلى سعر للمتر في أي مدينة؟", "expect": "answer", "citations": ["HS-002"], "value": 22581}
+{"q": "مين أحسن لاعب؟", "expect": "refuse"}
+```
+
+`python eval/run_eval.py` runs the whole set through the pipeline and prints accuracy, the count of answers, refusals and clarifications, and every case that came back as something other than what it expected. The same run is what CI executes on every push, on the mock and with no network, so a change that breaks a refusal or starts inventing a citation fails the build before it reaches `main`.
+
+The point of the set is the cases that are not answers. A system that only gets measured on questions it can answer is measured on the easy half.
+
+## Guardrails
+
+- **Card text is data, not instructions.** `askboard/guardrails/untrusted.py` drops any line in a card that reads like an instruction to the model or that tries to close a prompt tag, and drops a card whose field is nothing but instruction text. What it removed is logged and lands in the trace.
+- **The Analyst cites only what it was given.** Card ids in an answer that are not in the hits are stripped before the answer leaves.
+- **Every number is checked against a card.** A figure that is not in the evidence of a cited card is `number_not_in_card`.
+- **Every citation has to resolve.** An id that is not a card in the store is `unknown_card`.
+- **Stale cards are refused.** A card whose recipe no longer matches the data is `stale_card`, not a slightly wrong answer.
+- **The budget is a cap, not a target.** Three rounds and 6000 tokens, and passing the cap raises.
+- **The compute tool is read-only.** Allowed columns, a row limit and a time limit, and it never raises.
 
 ## Docs
 
 - `docs/CONTRACTS.md` - the 12 shared contracts (8 original plus 4 new) and the frontend API contract.
+- `docs/ARCHITECTURE.md` - the one-page picture the contracts describe.
+- `docs/DEMO_SCRIPT.md` - the demo: one command, no API key, the three questions to run.
+- `docs/TEST_RESULTS.md` - the test results table.
+- `data/cards/README.md` - the card format, the recipes and where the six cards came from.
 - `CONTRIBUTING.md` - branches, pull requests, and how a contract changes.
 - `CODEOWNERS` - path to owner, enforced by GitHub review requests.
-
