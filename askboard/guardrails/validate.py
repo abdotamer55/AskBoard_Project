@@ -27,8 +27,15 @@ _AR_TO_ASCII = str.maketrans("٠١٢٣٤٥٦٧٨٩٬٫٪", "0123456789,.%")
 # card's So what and may point at its Method, so every text part of a card counts.
 _NUMBER_SECTIONS = ("statement", "evidence", "so_what", "method")
 _DECLINE = re.compile(
-    r"do(?:es)? not (?:cover|answer)|not covered|cannot answer|can't answer|"
-    r"مش مغطي|مش بتغطي|مغطيش|لا تغط|لا يغط|مقدرش أجاوب",
+    # English: the model says the cards do not answer this question.
+    r"do(?:es)? not (?:cover|answer|contain|mention|have (?:any )?information)"
+    r"|do(?:es)?n[\u2019']?t (?:cover|answer|contain|mention|have (?:any )?information)"
+    r"|(?:is|are)n[\u2019']?t covered|not covered|no information (?:about|on|for)"
+    r"|not in the (?:insight )?cards|the cards (?:do not|don[\u2019']?t) (?:cover|answer|contain|mention)"
+    r"|cannot answer|can[\u2019']?t answer|no data (?:about|on|for)"
+    # Arabic: the same meaning, with the spelling variants the normaliser leaves in place.
+    r"|مش مغطي|مش مغطيه|مش بتغطي|مغطيش|لا تغط|لا يغط|مش هقدر أجاوب|مقدرش أجاوب"
+    r"|مفيش (?:بيانات|معلومات|ارقام)|مش موجود في الكروت|الكروت مش مغط",
     re.I,
 )
 
@@ -55,7 +62,9 @@ def accepted_numbers(cards: list[Card], computed: ComputeResult | None = None) -
     allowed: set[Decimal] = set()
     for card in cards:
         for section in _NUMBER_SECTIONS:
-            for figure in bc.figures_in(_ascii_digits(getattr(card, section))):
+            # A card id is not a figure: "the same recipe as HS-002" must not allow a bare "2".
+            text = CARD_ID.sub(" ", _ascii_digits(getattr(card, section)))
+            for figure in bc.figures_in(text):
                 value = _to_decimal(figure)
                 if value is not None:
                     allowed.add(value)
