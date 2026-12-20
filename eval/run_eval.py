@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     expected = {"answer": 0, "refuse": 0, "clarify": 0}
     failures, rounds, tokens = [], 0, 0
     cases = load_cases()
+    if not cases:  # an empty golden set proves nothing: say so instead of dividing by zero
+        print(f"{GOLDEN.name} has no cases, so there is nothing to score")
+        return 1
     for case in cases:
         got, result = outcome(case["q"], llm)
         want = expected_for(case, llm)
