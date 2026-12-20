@@ -83,7 +83,7 @@ five keys:
 | `agg` | `median`, `mean`, `sum`, `count` or `share` |
 | `value` | a column, or an arithmetic expression over columns (`Price / Area`); for `share`, the column the filter selects on |
 | `filters` | equality filters, `column: value`; `{}` means every row |
-| `base_filters` | optional denominator for `share`; empty means the whole table |
+| `base_filters` | extra filters for a `share`'s denominator. A filter passed at run time on a column the recipe does not constrain narrows the denominator too, so a share asked about one city divides by that city's rows, not by the whole table |
 | `group_by` | columns when the card is about a grouped result; `[]` on a KPI card |
 
 Rules that keep the cards checkable:
