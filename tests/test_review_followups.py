@@ -133,7 +133,9 @@ class ZeroRoundBudgetTests(unittest.TestCase):
 
 class EmptyGoldenSetTests(unittest.TestCase):
     def test_an_empty_golden_set_fails_loudly(self):
+        import contextlib
         import importlib
+        import io
         import tempfile
 
         run_eval = importlib.import_module("eval.run_eval")
@@ -143,10 +145,13 @@ class EmptyGoldenSetTests(unittest.TestCase):
             self.assertEqual(run_eval.load_cases(empty), [])
             original = run_eval.load_cases
             run_eval.load_cases = lambda path=None: []
+            printed = io.StringIO()
             try:
-                self.assertEqual(run_eval.main([]), 1)
+                with contextlib.redirect_stdout(printed):
+                    self.assertEqual(run_eval.main([]), 1)
             finally:
                 run_eval.load_cases = original
+        self.assertIn("no cases", printed.getvalue())
 
 
 if __name__ == "__main__":
