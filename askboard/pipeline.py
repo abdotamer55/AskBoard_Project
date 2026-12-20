@@ -123,8 +123,10 @@ def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[Compu
     if any(stated(h.card) for h in same_metric):
         return None, False
     recipe = {**same_metric[0].card.recipe, "filters": {}}  # the spec's filters replace the card's
-    result = _tidy(compute(recipe, dict(spec.filters)), spec.metric)
     source = same_metric[0].card.id
+    # The number comes from this card's recipe, so the card travels with it and the
+    # answer can cite the card instead of quoting a figure that belongs to none.
+    result = replace(_tidy(compute(recipe, dict(spec.filters)), spec.metric), source=source)
     trace.add("compute", result.ok, f"{source} recipe: {result.query}" if result.ok else f"failed: {result.error}")
     return result, not result.ok
 
