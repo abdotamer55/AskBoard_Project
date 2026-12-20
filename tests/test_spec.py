@@ -57,6 +57,14 @@ class SpecTests(unittest.TestCase):
         self.assertIn("city", spec.missing)
         self.assertIsNone(spec.unsupported)
 
+    def test_a_ranking_question_does_not_ask_for_a_city(self):
+        # "which city" / "في أي مدينة" asks across cities: it is not a missing city slot.
+        for question in ("Which city has the highest median price per m2?",
+                         "إيه أعلى سعر للمتر في أي مدينة؟"):
+            spec = extract(question)
+            self.assertNotIn("city", spec.missing, question)
+            self.assertEqual(spec.metric, "median_price_per_sqm_egp", question)
+
     def test_vocabulary_loads_expected_sections(self):
         vocab = load_vocabulary()
         self.assertIsInstance(vocab, dict)
