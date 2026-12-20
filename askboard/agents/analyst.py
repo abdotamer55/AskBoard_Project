@@ -74,10 +74,15 @@ def run(
 
     parts = [_card_block(card) for card in cards]
     if computed is not None and computed.ok and computed.value is not None:
-        parts.append(
-            f"<computed>\nvalue: {_plain(computed.value)}\nquery: {_neutralize(computed.query)}\n"
-            f"rows: {computed.rows}\n</computed>"
-        )
+        lines = []
+        if computed.source:  # the card whose recipe produced the number, when known
+            lines.append(f"source: {computed.source}")
+        lines += [
+            f"value: {_plain(computed.value)}",
+            f"query: {_neutralize(computed.query)}",
+            f"rows: {computed.rows}",
+        ]
+        parts.append("<computed>\n" + "\n".join(lines) + "\n</computed>")
     if retry_hint:
         parts.append(f"<review_note>\n{_neutralize(retry_hint)}\n</review_note>")
     parts.append(f"<question>\n{_neutralize(question)}\n</question>")  # السؤال آخر حاجة، بعد الكروت
