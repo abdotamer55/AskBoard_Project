@@ -126,6 +126,48 @@ class PipelineContractTests(unittest.TestCase):
         self.assertEqual((r.refused, r.refusal_reason), (True, "no_card_for_number"))
         self.assertEqual(llm.calls, [])
 
+    def test_the_computed_value_is_rounded_before_it_reaches_the_prompt(self):
+        import re
+
+        class Recorder(WrongNumberLLM):
+            prompts = []
+
+            def complete(self, system, user, max_tokens=800):
+                self.prompts.append(user)
+                card_id = re.search(r'<card id="([^"]+)"', user).group(1)
+                return f"The median in Maadi is 9,403 EGP per m2, computed [{card_id}]"
+
+        llm = Recorder()
+        r = pipeline.run("What is the median price per m2 in Maadi?", llm=llm)
+        self.assertFalse(r.refused, r.trace)
+        self.assertIn("value: 9403\n", llm.prompts[0])
+        self.assertNotIn("9402.77", llm.prompts[0])
+        self.assertTrue(any("recipe" in e["note"] and e["step"] == "compute" for e in r.trace))
+
+    def test_a_model_that_says_not_covered_is_a_refusal_not_three_rounds(self):
+        class Declines(WrongNumberLLM):
+            def complete(self, system, user, max_tokens=800):
+                self.calls += 1
+                return "The cards do not cover that question."
+
+        llm = Declines()
+        r = pipeline.run(GOOD_Q, llm=llm)
+        self.assert_shape(r)
+        self.assertEqual((r.refused, r.refusal_reason, r.rounds, llm.calls), (True, "not_covered", 1, 1))
+
+    def test_a_question_that_is_not_about_the_data_is_refused_not_asked_back(self):
+        llm = MockLLM()
+        r = pipeline.run("What is the weather in Cairo today?", llm=llm)
+        self.assert_shape(r)
+        self.assertEqual((r.refused, r.refusal_reason, r.needs_clarification), (True, "low_coverage", False))
+        self.assertEqual(llm.calls, [])
+
+    def test_a_smaller_budget_ends_in_a_refusal_not_an_exception(self):
+        from askboard.guardrails.budget import Budget
+        llm = WrongNumberLLM()
+        r = pipeline.run(GOOD_Q, llm=llm, budget=Budget(max_rounds=1))
+        self.assertEqual((r.refused, r.rounds, llm.calls), (True, 1, 1))
+
     def test_result_is_json_ready(self):
         import json
         json.dumps(dataclasses.asdict(pipeline.run(GOOD_Q, llm=MockLLM())), ensure_ascii=False)

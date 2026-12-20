@@ -15,6 +15,7 @@ from dataclasses import replace
 
 from askboard import config
 from askboard.agents import analyst, critic, retriever
+from askboard.guardrails import validate
 from askboard.guardrails.budget import Budget
 from askboard.llm import get_llm
 from askboard.models import ComputeResult, Hit, PipelineResult, Spec
@@ -29,6 +30,7 @@ REFUSAL_REASONS = (
     "metric_not_covered",    # the metric is not in data/vocabulary.yaml
     "low_coverage",          # coverage < MIN_COVERAGE
     "no_card_for_number",    # the slice asked has no card and compute could not produce it
+    "not_covered",           # the model itself said the cards do not cover the question (rule 6)
     "number_not_in_card",    # the Critic kept finding numbers no cited card carries
     "critic_rejected",       # the Critic rejected every round
     "budget_exceeded",       # raised by Budget, mapped by the API
@@ -89,6 +91,18 @@ def _refuse(trace: Trace, budget: Budget, spec: Spec, reason: str) -> PipelineRe
     return _result(trace, budget, _REFUSALS.get(spec.language, _REFUSALS["en"]), refused=True, reason=reason)
 
 
+def _tidy(result: ComputeResult, metric: str | None) -> ComputeResult:
+    """Round the computed value the way the cards write it, before it reaches the prompt.
+
+    Rule 3 makes the model quote the value unchanged, so an unrounded 9402.772021918314
+    would reach the user. Money and counts are whole numbers, shares have one decimal.
+    """
+    if not result.ok or result.value is None:
+        return result
+    digits = 1 if validate.value_kind(metric) == "share" else 0
+    return replace(result, value=float(round(result.value, digits)))
+
+
 def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[ComputeResult | None, bool]:
     """Run the compute tool only when no card states the slice the spec asks for.
 
@@ -105,8 +119,9 @@ def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[Compu
     if any(stated(h.card) for h in same_metric):
         return None, False
     recipe = {**same_metric[0].card.recipe, "filters": {}}  # the spec's filters replace the card's
-    result = compute(recipe, dict(spec.filters))
-    trace.add("compute", result.ok, result.query if result.ok else f"failed: {result.error}")
+    result = _tidy(compute(recipe, dict(spec.filters)), spec.metric)
+    source = same_metric[0].card.id
+    trace.add("compute", result.ok, f"{source} recipe: {result.query}" if result.ok else f"failed: {result.error}")
     return result, not result.ok
 
 
@@ -117,12 +132,21 @@ def run(question: str, *, llm=None, store=None, budget: Budget | None = None) ->
     trace.add("spec", spec.unsupported is None, _note(spec) + (f" unsupported={spec.unsupported}" if spec.unsupported else ""))
     if spec.unsupported:
         return _refuse(trace, budget, spec, "metric_not_covered")
+    found = None
+    if spec.missing and "metric" in spec.missing:
+        # No metric at all. If the cards barely touch the question it is not about this data,
+        # so refusing beats asking "which measure?". Retrieval is local: no model call.
+        found = retriever.run(question, store=store)
+        trace.add("retrieve", bool(found.hits), retriever.trace_note(found))
+        if not found.hits or found.coverage < config.MIN_COVERAGE:
+            return _refuse(trace, budget, spec, "low_coverage")
     if spec.missing:
         trace.add("finalize", True, f"clarification: missing={','.join(spec.missing)}")
         return _result(trace, budget, _clarifying_question(spec), clarify=True)
 
-    found = retriever.run(question, store=store)
-    trace.add("retrieve", bool(found.hits), retriever.trace_note(found))
+    if found is None:
+        found = retriever.run(question, store=store)
+        trace.add("retrieve", bool(found.hits), retriever.trace_note(found))
     if not found.hits or found.coverage < config.MIN_COVERAGE:  # the free gate: no model call spent
         return _refuse(trace, budget, spec, "low_coverage")
 
@@ -132,12 +156,16 @@ def run(question: str, *, llm=None, store=None, budget: Budget | None = None) ->
 
     metered = _Metered(llm or get_llm())
     hint, verdict = "", None
-    for round_no in range(1, config.MAX_ROUNDS + 1):
+    for round_no in range(1, budget.max_rounds + 1):  # rounds running out is a refusal; tokens raise
         budget.start_round()
         before = metered.tokens
         output = analyst.run(question, found.hits, computed, llm=metered, retry_hint=hint)
         budget.charge(metered.tokens - before)  # raises BudgetExceeded past the cap
         trace.add("analyze", bool(output.answer.strip()), f"citations={','.join(output.citations) or '-'}", round_no)
+
+        if validate.is_decline(output):  # rule 6: "the cards do not cover that", no citation. Not worth a retry.
+            trace.add("critique", True, "model declined: the cards do not cover the question", round_no)
+            return _refuse(trace, budget, spec, "not_covered")
 
         verdict = critic.run(question, output, found.hits)
         trace.add("critique", verdict.accepted, "accepted" if verdict.accepted else f"rejected: {','.join(verdict.reasons)}", round_no)

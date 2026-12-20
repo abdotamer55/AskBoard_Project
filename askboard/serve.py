@@ -22,7 +22,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from askboard import pipeline
+from askboard.guardrails import validate
 from askboard.guardrails.budget import BudgetExceeded
+from askboard.lang import detect_language
 from askboard.models import PipelineResult
 
 __all__ = ["create_server", "main"]
@@ -33,8 +35,15 @@ MAX_QUESTION = 1_000
 HISTORY_SIZE = 100
 
 
-def _budget_refusal(exc: BudgetExceeded) -> PipelineResult:
-    return PipelineResult("I can't answer that within the budget, so I won't guess.", [], True,
+_BUDGET_TEXT = {
+    "en": "I can't answer that within the budget, so I won't guess.",
+    "ar": "مقدرتش أجاوب في حدود الميزانية، ومش هخمّن.",
+}
+
+
+def _budget_refusal(exc: BudgetExceeded, question: str = "") -> PipelineResult:
+    text = _BUDGET_TEXT.get(detect_language(question), _BUDGET_TEXT["en"])
+    return PipelineResult(text, [], True,
                           "budget_exceeded", False, exc.rounds, exc.tokens, [])
 
 
@@ -99,7 +108,7 @@ def create_server(host: str = "127.0.0.1", port: int = 0, runner=None) -> Thread
                 try:
                     result = run(question.strip())
                 except BudgetExceeded as exc:
-                    result = _budget_refusal(exc)
+                    result = _budget_refusal(exc, question)
             except Exception:  # noqa: BLE001 - never show internals to the client
                 _LOG.exception("pipeline failed")
                 return self._send(500, {"error": "internal error"})
@@ -114,6 +123,9 @@ def create_server(host: str = "127.0.0.1", port: int = 0, runner=None) -> Thread
 def main() -> None:
     host = os.environ.get("ASKBOARD_HOST", "127.0.0.1")
     port = int(os.environ.get("ASKBOARD_PORT", "8000"))
+    stale = validate.warm()  # read the data once now, not during the first request
+    if stale:
+        print(f"warning: {stale} card(s) no longer match the data; run tools/build_cards.py --check")
     server = create_server(host, port)
     print(f"AskBoard API on http://{host}:{server.server_address[1]}  (POST /api/ask, GET /api/health, GET /api/history)")
     try:

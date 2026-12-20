@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
 from askboard.models import ComputeResult  # noqa: E402
 from tools import build_cards as bc  # noqa: E402
 
-__all__ = ["ALLOWED_COLUMNS", "MAX_ROWS", "TIME_LIMIT", "compute"]
+__all__ = ["ALLOWED_COLUMNS", "MAX_ROWS", "TIME_LIMIT", "compute", "load_table_cached"]
 
 ALLOWED_COLUMNS = frozenset({
     "Type", "Price", "Bedrooms", "Bathrooms", "Area", "Furnished", "Level",
@@ -37,8 +37,9 @@ def _fail(query: str, error: str) -> ComputeResult:
 
 
 @lru_cache(maxsize=4)
-def _table(path: str):
-    return bc.load_table(Path(path))  # read once, never written
+def load_table_cached(path: str):
+    """The data table, read once per process and shared (compute and the stale check use it)."""
+    return bc.load_table(Path(path))  # never written
 
 
 def _run(recipe: dict, params: dict) -> ComputeResult:
@@ -55,7 +56,7 @@ def _run(recipe: dict, params: dict) -> ComputeResult:
     if blocked:
         return _fail(query, f"column not allowed: {', '.join(blocked)}")
 
-    table = _table(str(path))
+    table = load_table_cached(str(path))
     if len(table.rows) > MAX_ROWS:
         return _fail(query, f"row limit: {len(table.rows)} > {MAX_ROWS}")
 

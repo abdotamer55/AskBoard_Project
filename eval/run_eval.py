@@ -32,7 +32,8 @@ def load_cases(path: Path = GOLDEN) -> list[dict]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         case = json.loads(line)
-        if case.get("expect") not in ("answer", "refuse", "clarify") or not case.get("q"):
+        kinds = ("answer", "refuse", "clarify")
+        if case.get("expect") not in kinds or case.get("mock_expect", "refuse") not in kinds or not case.get("q"):
             raise ValueError(f"{path.name}:{number}: a case needs q and one expect (answer, refuse, clarify)")
         cases.append(case)
     return cases
@@ -48,11 +49,20 @@ def outcome(question: str, llm) -> tuple[str, "pipeline.PipelineResult | None"]:
     return ("refuse" if result.refused else "answer"), result
 
 
-def judge(case: dict, got: str, result) -> str | None:
+def expected_for(case: dict, llm) -> str:
+    """The offline mock quotes one card line and can never state a computed value, so a
+    case that needs a real model carries `mock_expect`, used only when the model is the mock."""
+    if getattr(llm, "name", "") == "mock" and "mock_expect" in case:
+        return case["mock_expect"]
+    return case["expect"]
+
+
+def judge(case: dict, got: str, result, expect: str | None = None) -> str | None:
     """None when the case passes, otherwise what went wrong."""
-    if got != case["expect"]:
-        return f"expected {case['expect']}, got {got}"
-    if got != "answer":
+    expect = expect or case["expect"]
+    if got != expect:
+        return f"expected {expect}, got {got}"
+    if got != "answer" or expect != "answer":
         return None
     missing = set(case.get("citations", [])) - set(result.citations)
     if missing:
@@ -76,11 +86,12 @@ def main(argv: list[str] | None = None) -> int:
     cases = load_cases()
     for case in cases:
         got, result = outcome(case["q"], llm)
+        want = expected_for(case, llm)
         counts[got] += 1
-        expected[case["expect"]] += 1
+        expected[want] += 1
         if result is not None:
             rounds, tokens = rounds + result.rounds, tokens + result.tokens_used
-        problem = judge(case, got, result)
+        problem = judge(case, got, result, want)
         if problem:
             failures.append((case["q"], problem))
 

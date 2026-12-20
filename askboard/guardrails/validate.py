@@ -16,14 +16,21 @@ if str(ROOT) not in sys.path:
 from askboard.models import AnalystOutput, Card, ComputeResult, Hit, REJECTION_REASONS  # noqa: E402
 from askboard.spec import extract  # noqa: E402
 from tools import build_cards as bc  # noqa: E402
+from tools.compute import load_table_cached  # noqa: E402
 
-__all__ = ["accepted_numbers", "check", "cited_ids", "is_stale", "numbers_outside"]
+__all__ = ["accepted_numbers", "check", "cited_ids", "is_decline", "is_stale", "numbers_outside", "value_kind", "warm"]
 
 CARD_ID = re.compile(r"\b[A-Z][A-Z0-9]{1,5}-\d{2,4}\b")  # same shape the Analyst strips
 _AR_TO_ASCII = str.maketrans("٠١٢٣٤٥٦٧٨٩٬٫٪", "0123456789,.%")
-# Where a cited figure may come from. Contract 1: the card's evidence; the
-# Statement repeats the headline of that evidence, so both count.
-_NUMBER_SECTIONS = ("statement", "evidence")
+# Where a cited figure may come from. Contract 1 names the evidence; the Statement
+# repeats its headline, and the Analyst prompt (rule 5) ends the answer with the
+# card's So what and may point at its Method, so every text part of a card counts.
+_NUMBER_SECTIONS = ("statement", "evidence", "so_what", "method")
+_DECLINE = re.compile(
+    r"do(?:es)? not (?:cover|answer)|not covered|cannot answer|can't answer|"
+    r"مش مغطي|مش بتغطي|مغطيش|لا تغط|لا يغط|مقدرش أجاوب",
+    re.I,
+)
 
 
 def _ascii_digits(text: str) -> str:
@@ -74,20 +81,39 @@ _stale_cache: dict[tuple, bool] = {}
 
 
 def is_stale(card: Card) -> bool:
-    """True when the card's recipe no longer reproduces the card's headline number.
+    """True only when the data was read and the recipe no longer reproduces the headline.
 
-    A card whose data cannot be read is treated as stale: an unverifiable
-    number is not one to answer from.
+    If the data or the recipe cannot be read at all (no CSV on this machine) the
+    card is NOT called stale: freshness is proved at build time by
+    `build_cards.py --check`, and a missing file must not refuse every answer.
+    The table is read once per process and shared with the compute tool.
     """
     key = (card.id, card.statement, repr(sorted(card.recipe.items(), key=str)))
     if key not in _stale_cache:
         try:
             recipe = bc.Recipe.from_dict(card.recipe)
-            table = bc.load_table((ROOT / recipe.table).resolve())
+            path = (ROOT / recipe.table).resolve()
+            if not path.is_file():
+                return False  # not cached: a later request may find the file
+            table = load_table_cached(str(path))
             _stale_cache[key] = bc.check_headline(card, recipe, table).status == bc.FAIL
-        except Exception:  # noqa: BLE001 - unreadable data or a broken recipe
-            _stale_cache[key] = True
+        except Exception:  # noqa: BLE001 - unreadable data or a broken recipe: leave it to the build check
+            return False
     return _stale_cache[key]
+
+
+def warm() -> int:
+    """Check every card once, up front, so the first request does not pay for it. Returns the stale count."""
+    from askboard.cards import load_cards
+    return sum(is_stale(card) for card in load_cards())
+
+
+def is_decline(output: AnalystOutput) -> bool:
+    """The model said, with no citation and no figure, that the cards do not cover the question (rule 6)."""
+    text = _ascii_digits(output.answer).strip()
+    if not text or cited_ids(output) or bc.figures_in(text) or len(text) > 300:
+        return False
+    return bool(_DECLINE.search(text))
 
 
 def check(question: str, output: AnalystOutput, hits: list[Hit]) -> list[str]:
@@ -114,11 +140,14 @@ def check(question: str, output: AnalystOutput, hits: list[Hit]) -> list[str]:
             reasons.add("missing_so_what")  # a card with no "so what" is not one to answer from
 
         spec = extract(question)
-        if spec.metric and all(card.metric != spec.metric for card in cited):
-            reasons.add("off_question")  # cites cards about another metric
         computed = output.computed
-        if computed is not None and computed.ok and computed.value is not None:
-            forms = bc.accepted_forms(bc.Computed(computed.value, _kind(spec.metric), computed.rows, 0))
+        has_computed = computed is not None and computed.ok and computed.value is not None
+        # With a computed value the number comes from the compute tool, not from the
+        # cited card, so the card may be about another metric; the value must be stated.
+        if spec.metric and not has_computed and all(card.metric != spec.metric for card in cited):
+            reasons.add("off_question")  # cites cards about another metric
+        if has_computed:
+            forms = bc.accepted_forms(bc.Computed(computed.value, value_kind(spec.metric), computed.rows, 0))
             plain = {f.replace(",", "") for f in forms}
             body = _ascii_digits(output.answer).replace(",", "")
             if not any(form in body for form in plain):
@@ -127,7 +156,8 @@ def check(question: str, output: AnalystOutput, hits: list[Hit]) -> list[str]:
     return [r for r in REJECTION_REASONS if r in reasons]
 
 
-def _kind(metric: str | None) -> str:
+def value_kind(metric: str | None) -> str:
+    """How a metric's number is written: money, share (percent) or count."""
     if metric and metric.endswith("_pct"):
         return "share"
     if metric == "listing_count":

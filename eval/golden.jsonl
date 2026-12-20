@@ -12,6 +12,6 @@
 {"q": "إيه الإيجار في المعادي؟", "expect": "refuse"}
 {"q": "What is the mortgage rate?", "expect": "refuse"}
 {"q": "What is the weather in Cairo today?", "expect": "refuse"}
-{"q": "What is the median price per m2 in Maadi?", "expect": "refuse"}
+{"q": "What is the median price per m2 in Maadi?", "expect": "answer", "value": 9403, "mock_expect": "refuse"}
 {"q": "إيه الوضع في السوق؟", "expect": "clarify"}
 {"q": "What about Sheikh Zayed?", "expect": "clarify"}

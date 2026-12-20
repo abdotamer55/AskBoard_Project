@@ -93,6 +93,15 @@ class ApiErrorTests(unittest.TestCase):
         except urllib.error.HTTPError as err:
             return err.code, json.loads(err.read())
 
+    def test_the_budget_refusal_is_in_the_language_of_the_question(self):
+        def over(question):
+            raise BudgetExceeded("tokens", 2, 6100)
+        req = urllib.request.Request(self.serve_with(over), data=json.dumps({"question": "إيه وسيط السعر؟"}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        self.assertIn("ميزانية", body["answer"])
+
     def test_a_crash_is_a_500_that_hides_the_details(self):
         def boom(question):
             raise RuntimeError("secret internals")
