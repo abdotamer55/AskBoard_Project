@@ -178,5 +178,7 @@ def run(question: str, *, llm=None, store=None, budget: Budget | None = None) ->
             return _result(trace, budget, output.answer, output.citations)
         hint = verdict.retry_hint
 
+    if verdict is None:  # a budget of zero rounds: no answer was ever produced
+        return _refuse(trace, budget, spec, "budget_exceeded")
     reason = "number_not_in_card" if "number_not_in_card" in verdict.reasons else "critic_rejected"
     return _refuse(trace, budget, spec, reason)
