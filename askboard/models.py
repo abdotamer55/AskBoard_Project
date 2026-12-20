@@ -198,10 +198,16 @@ class Spec:
 
 @dataclass
 class ComputeResult:
-    """The compute tool's answer. A failure comes back as `ok=False`."""
+    """The compute tool's answer. A failure comes back as `ok=False`.
+
+    `source` is the card whose recipe produced the number, so the Analyst can put
+    the id in the `<computed>` block and the answer can cite the card it came from.
+    The tool itself does not know the card; the pipeline fills this in.
+    """
 
     value: float | None
     query: str
     rows: int
     ok: bool
     error: str | None
+    source: str | None = None

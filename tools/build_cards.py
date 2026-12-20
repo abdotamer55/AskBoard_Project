@@ -336,15 +336,37 @@ def _require_columns(table: Table, names: Sequence[str]) -> None:
         raise RecipeError(f"unknown column(s): {', '.join(unknown)}")
 
 
+def share_base(recipe: Recipe, overrides: dict[str, str] | None = None) -> dict[str, Any]:
+    """The population a share is a share of.
+
+    ``base_filters`` is the denominator a card states. A filter that arrives at run
+    time (``overrides``) on a column the recipe does not constrain describes the
+    slice the question is about - "share of apartments *in Maadi*" - so it narrows
+    the denominator as well: the answer is a share of Maadi's listings, not of the
+    25,111 rows of the market. A filter that replaces the measured column, or one the
+    card wrote itself, only narrows the numerator, so a card whose share is of the
+    whole table keeps that meaning.
+    """
+    params = dict(overrides or {})
+    slice_filters = {
+        column: value
+        for column, value in params.items()
+        if column != recipe.value and column not in recipe.filters
+    }
+    return {**slice_filters, **recipe.base_filters}
+
+
 def compute(recipe: Recipe, table: Table, overrides: dict[str, str] | None = None) -> Computed:
     filters = {**recipe.filters, **(overrides or {})}
     _require_columns(table, [*filters, *recipe.base_filters])
 
     if recipe.agg == "share":
-        # The numerator is taken inside the base so a share can never exceed 100%.
-        base = [row for row in table.rows if _matches(row, recipe.base_filters)]
+        # The numerator is taken inside the base so a share can never exceed 100%,
+        # and the base is the slice the recipe asks about (see share_base).
+        base_filters = share_base(recipe, overrides)
+        base = [row for row in table.rows if _matches(row, base_filters)]
         if not base:
-            raise NoRowsError("base_filters matched no rows")
+            raise NoRowsError("the share's denominator matched no rows")
         hits = sum(1 for row in base if _matches(row, filters))
         return Computed(100.0 * hits / len(base), "share", len(base), 0, hits)
 

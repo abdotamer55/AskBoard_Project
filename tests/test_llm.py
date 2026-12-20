@@ -340,7 +340,8 @@ class ModelsContractTest(unittest.TestCase):
             "Spec": ["metric", "agg", "filters", "language", "missing", "unsupported", "raw"],
             "AnalystOutput": ["answer", "citations", "language", "computed"],
             "Verdict": ["accepted", "reasons", "retry_hint"],
-            "ComputeResult": ["value", "query", "rows", "ok", "error"],
+            # contract 10, plus the card whose recipe produced the number
+            "ComputeResult": ["value", "query", "rows", "ok", "error", "source"],
             "PipelineResult": [
                 "answer",
                 "citations",

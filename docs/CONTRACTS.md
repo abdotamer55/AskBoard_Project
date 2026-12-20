@@ -130,6 +130,7 @@ def compute(recipe: dict, params: dict) -> ComputeResult
 class ComputeResult:
     value: float | None; query: str; rows: int
     ok: bool; error: str | None
+    source: str | None = None   # the card whose recipe produced the number
 ```
 
 ## 11. Vocabulary (new)

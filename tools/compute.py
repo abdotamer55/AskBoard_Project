@@ -44,7 +44,13 @@ def load_table_cached(path: str):
 
 def _run(recipe: dict, params: dict) -> ComputeResult:
     parsed = bc.Recipe.from_dict(recipe)
-    query = f"{parsed.agg}({parsed.value or '*'}) filters={ {**parsed.filters, **params} }"
+    filters = {**parsed.filters, **params}
+    # A share is a share of its slice, and the model has to be told which slice
+    # that is or it will describe the number as a share of the whole market.
+    base = bc.share_base(parsed, params) if parsed.agg == "share" else parsed.base_filters
+    query = f"{parsed.agg}({parsed.value or '*'}) filters={filters}"
+    if parsed.agg == "share":
+        query += f" of {base}"
 
     path = (ROOT / parsed.table).resolve()
     if path.parent != _DATA_DIR.resolve():

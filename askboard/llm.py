@@ -38,6 +38,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable, Iterable, Sequence
@@ -182,26 +183,65 @@ def _clip(answer: str, max_tokens: int) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> dict:
-    body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json", **headers},
-        method="POST",
-    )
+# A 429 or a 5xx is the provider asking to be called again, not a bad request, so it
+# is retried a couple of times with a short backoff before the call is called failed.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+MAX_ATTEMPTS = 3
+BACKOFF_SECONDS = 0.5
+MAX_RETRY_AFTER = 5.0
+
+
+def _retry_delay(error: urllib.error.HTTPError, attempt: int) -> float:
+    """Seconds to wait before the next attempt.
+
+    The provider's own `Retry-After` wins when it sends a short one, because it
+    knows when it will be ready; otherwise the backoff grows with the attempt.
+    """
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        detail = ""
+        header = str((error.headers or {}).get("Retry-After", "") or "").strip()
+    except Exception:  # pragma: no cover - a provider with no usable headers
+        header = ""
+    if header.isdigit():
+        return min(float(header), MAX_RETRY_AFTER)
+    return BACKOFF_SECONDS * attempt
+
+
+def _post_json(
+    url: str,
+    payload: dict,
+    headers: dict,
+    timeout: float,
+    *,
+    opener: Callable[..., Any] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    attempts: int = MAX_ATTEMPTS,
+) -> dict:
+    """POST JSON and return the decoded body, retrying 429 and 5xx a couple of times."""
+    open_url = opener or urllib.request.urlopen
+    attempts = max(1, int(attempts))
+    body = json.dumps(payload).encode("utf-8")
+    for attempt in range(1, attempts + 1):
+        request = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json", **headers},
+            method="POST",
+        )
         try:
-            detail = error.read().decode("utf-8", "replace")[:300]
-        except Exception:  # pragma: no cover - the body is a nicety, not the error
+            with open_url(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
             detail = ""
-        raise RuntimeError(f"{url} returned HTTP {error.code}: {detail}") from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"could not reach {url}: {error.reason}") from error
+            try:
+                detail = error.read().decode("utf-8", "replace")[:300]
+            except Exception:  # pragma: no cover - the body is a nicety, not the error
+                detail = ""
+            if error.code not in RETRY_STATUSES or attempt >= attempts:
+                raise RuntimeError(f"{url} returned HTTP {error.code}: {detail}") from error
+            sleep(_retry_delay(error, attempt))
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"could not reach {url}: {error.reason}") from error
+    raise RuntimeError(f"{url} failed after {attempts} attempts")  # pragma: no cover
 
 
 def _missing(name: str, what: str) -> RuntimeError:
