@@ -4,7 +4,7 @@
 
 | Check | Command | Result |
 | ----- | ------- | ------ |
-| Unit and contract tests | `python -m unittest discover -s tests` | 250 tests, all pass |
+| Unit and contract tests | `python -m unittest discover -s tests` | 251 tests, all pass |
 | Cards agree with the data | `python tools/build_cards.py --check` | 6 cards, 36 checks, 21 pass, 0 fail, 15 skipped |
 | Golden set (offline mock) | `python eval/run_eval.py` | cases: 17   passed: 17   accuracy: 100% |
 
