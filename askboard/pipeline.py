@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from decimal import ROUND_HALF_UP, Decimal
 
 from askboard import config
 from askboard.agents import analyst, critic, retriever
@@ -96,11 +97,14 @@ def _tidy(result: ComputeResult, metric: str | None) -> ComputeResult:
 
     Rule 3 makes the model quote the value unchanged, so an unrounded 9402.772021918314
     would reach the user. Money and counts are whole numbers, shares have one decimal.
+    The rounding is half up, the same rule `tools/build_cards.py` uses for the cards, so
+    a computed number and a card headline never disagree on a .5 case.
     """
     if not result.ok or result.value is None:
         return result
-    digits = 1 if validate.value_kind(metric) == "share" else 0
-    return replace(result, value=float(round(result.value, digits)))
+    places = Decimal("0.1") if validate.value_kind(metric) == "share" else Decimal("1")
+    value = Decimal(repr(float(result.value))).quantize(places, rounding=ROUND_HALF_UP)
+    return replace(result, value=float(value))
 
 
 def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[ComputeResult | None, bool]:
