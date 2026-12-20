@@ -43,6 +43,12 @@ _LOCATION_CUES = (
     "في", "بـ", "بالـ", "city", "area", "district", "compound", "in",
 )
 
+# "which city" / "في أي مدينة": سؤال ترتيب عن كل المدن، مش اسم مدينة ناقص
+_ASKING_ABOUT_ALL = re.compile(
+    r" (?:(?:in|across|among) )?(?:which|any|every|each|all) (?:city|cities|area|areas|district|districts|compound|compounds) "
+    r"| (?:في |ب)?(?:اي|كل) (?:مدينه|مدن|مناطق|منطقه|محافظه|محافظات|حي|احياء|كمبوند|كمبوندات) "
+)
+
 # قيم الفلاتر: القاموس فيه أسماء الأبعاد بس مش قيمها
 _VALUES = {
     "City": {
@@ -202,8 +208,9 @@ def _filters(text: str) -> tuple[dict[str, str], bool]:
             found[dimension] = numbers
 
     filters = {d: next(iter(v)) for d, v in found.items() if len(v) == 1}
+    cue_text = _ASKING_ABOUT_ALL.sub(" ", text)
     has_unmatched_city = ("City" not in filters) and (
-        matched_city_token or any(f" {_strip(normalize(cue))} " in text for cue in _LOCATION_CUES)
+        matched_city_token or any(f" {_strip(normalize(cue))} " in cue_text for cue in _LOCATION_CUES)
     )
     return filters, has_unmatched_city
 

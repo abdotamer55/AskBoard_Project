@@ -19,3 +19,7 @@ jobs:
         run: python -m compileall -q askboard tools tests
       - name: Run the tests
         run: python -m unittest discover -s tests -v
+      - name: Cards still match the data
+        run: python tools/build_cards.py --check
+      - name: Golden set (offline, mock model)
+        run: python eval/run_eval.py
