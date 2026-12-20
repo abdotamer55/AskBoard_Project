@@ -1,1 +1,150 @@
-# owner: C | the only place that joins the three: spec, clarification round, refusal gate, rounds, stale check | empty on purpose, this file is filled by C
+# owner: C | the only place that joins the three: spec, clarification round, refusal gate, rounds, stale check
+"""question -> PipelineResult. One of three outcomes: answer, refusal, clarification.
+
+Order: spec -> (unsupported: refuse) -> (slot missing: ask one question) ->
+retrieve -> (coverage too low: refuse, no model call) -> compute if no card
+states the slice asked -> Analyst/Critic rounds under the budget.
+
+BudgetExceeded is not caught here (contract 8). The API turns it into a refusal.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import replace
+
+from askboard import config
+from askboard.agents import analyst, critic, retriever
+from askboard.guardrails.budget import Budget
+from askboard.llm import get_llm
+from askboard.models import ComputeResult, Hit, PipelineResult, Spec
+from askboard.spec import extract
+from askboard.trace import Trace
+from tools.compute import compute
+
+__all__ = ["REFUSAL_REASONS", "run"]
+
+# The closed list of refusal_reason values (the contracts name none, so it lives here).
+REFUSAL_REASONS = (
+    "metric_not_covered",    # the metric is not in data/vocabulary.yaml
+    "low_coverage",          # coverage < MIN_COVERAGE
+    "no_card_for_number",    # the slice asked has no card and compute could not produce it
+    "number_not_in_card",    # the Critic kept finding numbers no cited card carries
+    "critic_rejected",       # the Critic rejected every round
+    "budget_exceeded",       # raised by Budget, mapped by the API
+)
+
+_QUESTIONS = {
+    "en": {
+        "metric": "Which measure do you want: median price, price per m2, listing count or unit-type share?",
+        "city": "Which city do you mean?",
+        "both": "Which measure (median price, price per m2, listing count, unit-type share) and which city?",
+    },
+    "ar": {
+        "metric": "تقصد أنهي مؤشر: وسيط السعر، سعر المتر، عدد الوحدات ولا نسبة نوع الوحدة؟",
+        "city": "تقصد أنهي مدينة؟",
+        "both": "تقصد أنهي مؤشر (وسيط السعر، سعر المتر، عدد الوحدات، نسبة نوع الوحدة) وفي أنهي مدينة؟",
+    },
+}
+_REFUSALS = {
+    "en": "I can't answer that from the cards, so I won't guess.",
+    "ar": "مش هقدر أجاوب على ده من الكروت، ومش هخمّن.",
+}
+
+
+class _Metered:
+    """Counts tokens through the model interface (about 4 characters a token)."""
+
+    def __init__(self, inner) -> None:
+        self.inner = inner
+        self.tokens = 0
+
+    def complete(self, system: str, user: str, max_tokens: int = 800) -> str:
+        out = self.inner.complete(system, user, max_tokens=max_tokens)
+        self.tokens += sum(math.ceil(len(text) / 4) for text in (system, user, out))
+        return out
+
+    def embed(self, texts):
+        return self.inner.embed(texts)
+
+
+def _note(spec: Spec) -> str:
+    filters = ",".join(f"{k}:{v}" for k, v in spec.filters.items())
+    return f"metric={spec.metric} agg={spec.agg} filters={{{filters}}}"
+
+
+def _clarifying_question(spec: Spec) -> str:
+    texts = _QUESTIONS.get(spec.language, _QUESTIONS["en"])
+    need_metric, need_city = "metric" in spec.missing, "city" in spec.missing
+    return texts["both"] if need_metric and need_city else texts["metric"] if need_metric else texts["city"]
+
+
+def _result(trace: Trace, budget: Budget, answer: str = "", citations: list[str] | None = None, *,
+            refused: bool = False, reason: str | None = None, clarify: bool = False) -> PipelineResult:
+    return PipelineResult(answer, citations or [], refused, reason, clarify, budget.rounds, budget.tokens, trace.events())
+
+
+def _refuse(trace: Trace, budget: Budget, spec: Spec, reason: str) -> PipelineResult:
+    trace.add("finalize", False, f"refused: {reason}")
+    return _result(trace, budget, _REFUSALS.get(spec.language, _REFUSALS["en"]), refused=True, reason=reason)
+
+
+def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[ComputeResult | None, bool]:
+    """Run the compute tool only when no card states the slice the spec asks for.
+
+    Returns (computed, blocked). `blocked` means a slice was asked for, no card
+    states it and compute could not produce it: answering from the top card
+    would answer a different question.
+    """
+    if not (spec.metric and spec.filters):
+        return None, False
+    same_metric = [h for h in hits if h.card.metric == spec.metric]
+    if not same_metric:
+        return None, False
+    stated = lambda card: all(v.lower() in f"{card.statement} {card.evidence}".lower() for v in spec.filters.values())  # noqa: E731
+    if any(stated(h.card) for h in same_metric):
+        return None, False
+    recipe = {**same_metric[0].card.recipe, "filters": {}}  # the spec's filters replace the card's
+    result = compute(recipe, dict(spec.filters))
+    trace.add("compute", result.ok, result.query if result.ok else f"failed: {result.error}")
+    return result, not result.ok
+
+
+def run(question: str, *, llm=None, store=None, budget: Budget | None = None) -> PipelineResult:
+    trace, budget = Trace(), budget or Budget()
+
+    spec = extract(question)
+    trace.add("spec", spec.unsupported is None, _note(spec) + (f" unsupported={spec.unsupported}" if spec.unsupported else ""))
+    if spec.unsupported:
+        return _refuse(trace, budget, spec, "metric_not_covered")
+    if spec.missing:
+        trace.add("finalize", True, f"clarification: missing={','.join(spec.missing)}")
+        return _result(trace, budget, _clarifying_question(spec), clarify=True)
+
+    found = retriever.run(question, store=store)
+    trace.add("retrieve", bool(found.hits), retriever.trace_note(found))
+    if not found.hits or found.coverage < config.MIN_COVERAGE:  # the free gate: no model call spent
+        return _refuse(trace, budget, spec, "low_coverage")
+
+    computed, blocked = _compute_if_needed(spec, found.hits, trace)
+    if blocked:
+        return _refuse(trace, budget, spec, "no_card_for_number")
+
+    metered = _Metered(llm or get_llm())
+    hint, verdict = "", None
+    for round_no in range(1, config.MAX_ROUNDS + 1):
+        budget.start_round()
+        before = metered.tokens
+        output = analyst.run(question, found.hits, computed, llm=metered, retry_hint=hint)
+        budget.charge(metered.tokens - before)  # raises BudgetExceeded past the cap
+        trace.add("analyze", bool(output.answer.strip()), f"citations={','.join(output.citations) or '-'}", round_no)
+
+        verdict = critic.run(question, output, found.hits)
+        trace.add("critique", verdict.accepted, "accepted" if verdict.accepted else f"rejected: {','.join(verdict.reasons)}", round_no)
+        if verdict.accepted:
+            trace.add("finalize", True, f"answer rounds={budget.rounds} tokens={budget.tokens}")
+            return _result(trace, budget, output.answer, output.citations)
+        hint = verdict.retry_hint
+
+    reason = "number_not_in_card" if "number_not_in_card" in verdict.reasons else "critic_rejected"
+    return _refuse(trace, budget, spec, reason)
