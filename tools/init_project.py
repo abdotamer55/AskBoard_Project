@@ -417,9 +417,13 @@ def fallback_draft(slug: str) -> Draft:
 
 def render(draft: Draft, csv_name: str = "") -> str:
     """The file text, with the note a person needs to read it."""
-    source = ["# Written by tools/init_project.py from the cards in data/cards."]
     if csv_name:
-        source.append(f"# and the columns of {csv_name}.")
+        source = [
+            "# Written by tools/init_project.py from the cards in data/cards and",
+            f"# the columns of {csv_name}.",
+        ]
+    else:
+        source = ["# Written by tools/init_project.py from the cards in data/cards."]
     header = [
         "# owner: A | what the page calls this data, and the questions it suggests first",
         "#",
