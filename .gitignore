@@ -1,6 +1,7 @@
 # secrets and local state
 .env
 .env.*
+!.env.example
 *.key
 
 # python
