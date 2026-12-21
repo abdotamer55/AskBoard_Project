@@ -2,12 +2,13 @@
 """The UI and the API the frontend talks to. Standard library only.
 
 The page itself lives in `web/` as plain files: `index.html`, `styles.css` and
-`app.js`, with the logo under `assets/`. This module serves them as they are,
-so the front end is HTML and CSS a person can open and edit, not a string
-inside Python. Nothing is loaded from the network: no framework, no CDN.
+`app.js`, with the logo under `assets/` and the Cairo typeface under
+`web/assets/fonts/`. This module serves them as they are, so the front end is
+HTML and CSS a person can open and edit, not a string inside Python. Nothing is
+loaded from the network: no framework, no CDN, no font request leaving the page.
 
 GET  /                     web/index.html
-GET  /styles.css /app.js   the rest of web/, and /assets/... from assets/
+GET  /styles.css /app.js   the rest of web/, and /assets/... from assets/ (then web/assets/)
 POST /api/ask              {"question": "...", "project": "askboard"}  ->  PipelineResult
 GET  /api/health
 GET  /api/info             {"project": "...", "cards": 6, "model": "mock (offline)"}
@@ -59,6 +60,9 @@ STATIC_TYPES = {
     ".png": "image/png",
     ".ico": "image/x-icon",
     ".webmanifest": "application/manifest+json",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
 }
 
 # What the header pills show, in the words a person reads.
@@ -78,27 +82,32 @@ _MODEL_LABELS = {
 def _static_file(url_path: str) -> Path | None:
     """Map a URL path to a file inside web/ (or assets/), or None.
 
-    Anything outside those two directories, any other file type and any missing
-    file is None: the caller answers 404. The path is unquoted before it is
-    resolved, so `%2e%2e` cannot walk out of the directory either.
+    `/assets/...` is looked for in the repository's `assets/` first and then in
+    `web/assets/`, where the page keeps the fonts it ships with. Anything outside
+    those folders, any other file type and any missing file is None: the caller
+    answers 404. The path is unquoted before it is resolved, so `%2e%2e` cannot
+    walk out of a directory either.
     """
     path = unquote(url_path or "/")
     if path in ("", "/"):
         path = "/index.html"
     if path.startswith("/assets/"):
-        root, rest = ASSETS_DIR, path[len("/assets/"):]
+        rest = path[len("/assets/"):]
+        roots = (ASSETS_DIR, WEB_DIR / "assets")
     else:
-        root, rest = WEB_DIR, path.lstrip("/")
+        rest = path.lstrip("/")
+        roots = (WEB_DIR,)
     if not rest or rest.endswith("/"):
         return None
-    candidate = (root / rest).resolve()
-    try:
-        candidate.relative_to(root.resolve())
-    except ValueError:
-        return None
-    if candidate.suffix.lower() not in STATIC_TYPES or not candidate.is_file():
-        return None
-    return candidate
+    for root in roots:
+        candidate = (root / rest).resolve()
+        try:
+            candidate.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if candidate.suffix.lower() in STATIC_TYPES and candidate.is_file():
+            return candidate
+    return None
 
 
 @functools.lru_cache(maxsize=1)
