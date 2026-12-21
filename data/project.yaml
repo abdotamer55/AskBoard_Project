@@ -1,0 +1,22 @@
+# owner: A | what the page calls this data, and the questions it suggests first
+#
+# The page reads this through /api/info, so changing the data means changing
+# these lines, not web/index.html. Four keys, all optional:
+#
+#   slug         the id the cards carry in `project:`, kept for the API
+#   name         the dataset label in the header, top-left  ("Egypt Houses")
+#   title        completes the landing line: اسأل عن <title>
+#   suggestions  the question chips under the landing line, one per line
+#
+# Leave a key out and the label falls back to the cards' `project:` value.
+# Written by hand, never guessed by a model: the page has to be right offline
+# against the mock, with no key and no network.
+
+slug: egypt_houses
+name: Egypt Houses
+title: سوق العقارات في مصر
+suggestions:
+  - إيه وسيط سعر المتر للشقق؟
+  - إيه أعلى سعر للمتر في أي مدينة؟
+  - إيه الإيجار في المعادي؟
+  - إيه الوضع في السوق؟
