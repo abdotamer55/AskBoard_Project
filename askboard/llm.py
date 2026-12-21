@@ -87,7 +87,9 @@ class MockLLM:
     a citation it made up would be worse than none.
 
     The language of the question decides the language of the sentence around
-    the quote: Arabic in, Arabic out.
+    the quote: Arabic in, Arabic out. When the card carries an ``Arabic (AR):``
+    block and the question is in Arabic, the quote comes from that block, so an
+    Arabic answer is Arabic end to end and still a line of the prompt.
     """
 
     name = "mock"
@@ -101,8 +103,8 @@ class MockLLM:
     def complete(self, system: str, user: str, max_tokens: int = 800) -> str:
         self.calls.append({"system": system, "user": user, "max_tokens": max_tokens})
         prompt = f"{system}\n{user}"
-        language = "ar" if _ARABIC.search(user or "") else "en"
-        card_id, line = _top_card_line(prompt, user or "")
+        language = "ar" if _ARABIC.search(_question_text(user)) else "en"
+        card_id, line = _top_card_line(prompt, user or "", language)
         if card_id is None:
             answer = "الكروت مش مغطية السؤال ده." if language == "ar" else "The cards do not cover that question."
         elif language == "ar":
@@ -135,8 +137,25 @@ class MockLLM:
         return [value / norm for value in vector]
 
 
-def _top_card_line(prompt: str, user: str) -> tuple[str | None, str]:
-    """The first card id in the prompt and the line to quote from that card."""
+def _question_text(user: str) -> str:
+    """The question inside the prompt, or the whole message when there is none.
+
+    اللغة بتتحدد من السؤال مش من الكروت: الكارت ممكن يكون فيه بلوك عربي حتي
+    لو السؤال إنجليزي، وساعتها الإجابة الإنجليزي متبقاش عربي.
+    """
+    match = re.search(r"<question>(.*?)</question>", user or "", re.S)
+    return match.group(1) if match else (user or "")
+
+
+def _top_card_line(prompt: str, user: str, language: str = "en") -> tuple[str | None, str]:
+    """The first card id in the prompt and the line to quote from that card.
+
+    When the question is in Arabic and the card carries Arabic text (its
+    ``Arabic (AR):`` block), the line is taken from that Arabic text, so an
+    Arabic answer quotes the card in Arabic instead of mixing an Arabic
+    sentence with an English quote. It is still a line from the prompt, so the
+    answer stays grounded.
+    """
     for text in (user, prompt):
         matches = list(_CARD_ID.finditer(text))
         if not matches:
@@ -148,18 +167,29 @@ def _top_card_line(prompt: str, user: str) -> tuple[str | None, str]:
                 end = other.start()
                 break
         slice_ = text[first.end() : end]
-        for raw in slice_.splitlines():
-            line = _LABEL.sub("", raw.strip().lstrip("-*#> ").strip())
-            if len(line) < 8:
-                continue
-            if _DIGIT.search(line):
-                return first.group(0), _shorten(line)
-        for raw in slice_.splitlines():
-            line = _LABEL.sub("", raw.strip().lstrip("-*#> ").strip())
-            if len(line) >= 8:
-                return first.group(0), _shorten(line)
-        return first.group(0), ""
+        line = _pick_line(slice_, language)
+        return first.group(0), line or ""
     return None, ""
+
+
+def _pick_line(slice_: str, language: str = "en") -> str | None:
+    """One line of a card slice: the first with a number, in the asked language."""
+    lines = [
+        _LABEL.sub("", raw.strip().lstrip("-*#> ").strip())
+        for raw in slice_.splitlines()
+    ]
+    lines = [line for line in lines if len(line) >= 8]
+    if language == "ar":
+        arabic = [line for line in lines if _ARABIC.search(line)]
+        for line in arabic:
+            if _DIGIT.search(line):
+                return _shorten(line)
+        if arabic:
+            return _shorten(arabic[0])
+    for line in lines:
+        if _DIGIT.search(line):
+            return _shorten(line)
+    return _shorten(lines[0]) if lines else None
 
 
 def _shorten(text: str, limit: int = 220) -> str:

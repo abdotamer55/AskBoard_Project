@@ -119,6 +119,32 @@ class MockLLMGroundingTest(unittest.TestCase):
         self.assertTrue(ARABIC.search(answer))
         self.assertIsNone(CARD_ID.search(answer))
 
+    def test_an_arabic_question_quotes_the_arabic_block(self):
+        user = (
+            "<question>\nإيه وسيط سعر المتر للشقق؟\n</question>\n\n"
+            '<card id="HS-006">\n'
+            "Statement: Apartments trade at a median 10,580 EGP per square metre.\n"
+            "Arabic (AR):\nوسيط سعر المتر للشقق 10,580 EGP، والتوأم 21,818 EGP للمتر.\n"
+            "</card>"
+        )
+        answer = self.mock.complete(SYSTEM, user)
+        self.assertIn("وسيط سعر المتر للشقق", answer)
+        self.assertNotIn("Apartments trade", answer)
+        self.assertIn("HS-006", answer)
+
+    def test_an_english_question_still_quotes_the_english_line(self):
+        # الكارت فيه عربي، بس السؤال إنجليزي: الإجابة تفضل إنجليزي
+        user = (
+            "<question>\nWhat is the median price per m2?\n</question>\n\n"
+            '<card id="HS-006">\n'
+            "Statement: Apartments trade at a median 10,580 EGP per square metre.\n"
+            "Arabic (AR):\nوسيط سعر المتر للشقق 10,580 EGP.\n"
+            "</card>"
+        )
+        answer = self.mock.complete(SYSTEM, user)
+        self.assertIn("Apartments trade", answer)
+        self.assertFalse(ARABIC.search(answer), f"إنجليزي بقى عربي: {answer!r}")
+
     def test_it_respects_max_tokens(self):
         answer = self.mock.complete(SYSTEM, USER_EN, max_tokens=5)
         self.assertLessEqual(len(answer), 20)
