@@ -1,5 +1,6 @@
 # owner: C | the UI in web/ is served as plain files, offline, and the API beside it still answers
 import json
+import re
 import threading
 import unittest
 import urllib.error
@@ -13,6 +14,7 @@ from askboard import serve
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 FILES = ("index.html", "styles.css", "app.js")
+FONTS = WEB / "assets" / "fonts"
 
 
 class StaticUiTests(unittest.TestCase):
@@ -33,6 +35,13 @@ class StaticUiTests(unittest.TestCase):
                 return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8")
         except urllib.error.HTTPError as err:
             return err.code, err.headers.get("Content-Type", ""), err.read().decode("utf-8")
+
+    def get_bytes(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path, timeout=10) as resp:
+                return resp.status, resp.headers.get("Content-Type", ""), resp.read()
+        except urllib.error.HTTPError as err:
+            return err.code, err.headers.get("Content-Type", ""), err.read()
 
     # --- the page and its files -------------------------------------------
 
@@ -57,6 +66,39 @@ class StaticUiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("image/svg+xml", ctype)
         self.assertIn("<svg", body)
+
+    # --- the typeface travels with the repository ---------------------------
+
+    def test_the_cairo_files_are_served_from_the_repo(self):
+        files = sorted((FONTS).glob("*.woff2"))
+        self.assertGreaterEqual(len(files), 3, "arabic, latin and latin-ext")
+        for font in files:
+            status, ctype, body = self.get_bytes("/assets/fonts/" + font.name)
+            self.assertEqual(status, 200, font.name)
+            self.assertIn("font/woff2", ctype, font.name)
+            self.assertEqual(body[:4], b"wOF2", font.name)
+
+    def test_the_css_only_asks_for_files_that_are_in_the_repo(self):
+        css = (WEB / "styles.css").read_text(encoding="utf-8")
+        urls = re.findall(r'url\("([^"]+)"\)', css)
+        self.assertTrue(urls, "the page loads its typeface from its own files")
+        for url in urls:
+            self.assertTrue(url.startswith("/assets/"), url)
+            served = serve._static_file(url)
+            self.assertIsNotNone(served, url)
+            self.assertEqual(served.suffix, ".woff2", url)
+
+    def test_cairo_is_the_first_face_and_covers_400_to_700(self):
+        css = (WEB / "styles.css").read_text(encoding="utf-8")
+        self.assertIn('--font: "Cairo"', css)
+        self.assertIn('font-family: "Cairo"', css)
+        self.assertIn("font-weight: 400 700", css)
+        self.assertNotIn("letter-spacing: -", css, "negative tracking pulls Arabic letters together")
+
+    def test_the_font_licence_ships_beside_the_files(self):
+        licence = FONTS / "cairo-OFL.txt"
+        self.assertTrue(licence.is_file())
+        self.assertIn("SIL Open Font License", licence.read_text(encoding="utf-8"))
 
     # --- nothing loads from the network -----------------------------------
 
@@ -115,6 +157,13 @@ class StaticLookupTests(unittest.TestCase):
         self.assertEqual(serve._static_file("/").name, "index.html")
         self.assertEqual(serve._static_file("/styles.css").parent.name, "web")
         self.assertEqual(serve._static_file("/assets/favicon.ico").parent.name, "assets")
+
+    def test_the_fonts_come_from_web_assets_after_the_shared_assets(self):
+        font = serve._static_file("/assets/fonts/cairo-arabic.woff2")
+        self.assertEqual(font.parent.name, "fonts")
+        self.assertEqual(font.parent.parent.name, "assets")
+        self.assertEqual(font.parent.parent.parent.name, "web")
+        self.assertIsNone(serve._static_file("/assets/fonts/nope.woff2"))
 
     def test_everything_else_is_none(self):
         for path in ("/web", "/assets/", "/data/egypt_houses.csv", "/askboard/serve.py",
