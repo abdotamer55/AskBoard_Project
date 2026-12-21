@@ -38,11 +38,32 @@ def _neutralize(text: str) -> str:
     return _OUR_TAGS.sub("&lt;", text)
 
 
-def _card_block(card) -> str:
-    return (
-        f'<card id="{card.id}">\nStatement: {card.statement}\nEvidence: {card.evidence}\n'
-        f"Method: {card.method}\nSo what: {card.so_what}\n</card>"
-    )
+def _card_block(card, arabic: bool = False) -> str:
+    """الكارت زي ما الموديل بيقراه.
+
+    السؤال الإنجليزي: الأقسام الإنجليزية زي ما هي.
+
+    السؤال العربي: بلوك ``Arabic (AR):`` بتاع الكارت (نفس الأقسام الأربعة
+    بالعربي، بنفس الأرقام) بدل الإنجليزي، عشان الموديل يجاوب من العربي اللي
+    مكتوب في الكارت مش يترجم. كارت مالوش بلوك عربي بيتبعت إنجليزي زي العادي،
+    والبريومبت بيقول له يجاوب عربي من غير ما يغير رقم. البلوك العربي أقصر من
+    الإنجليزي، فالـbudget (3 جولات / 6000 توكن) مبيتأثرش.
+
+    الكارت ممكن ميلعبش body_ar (كارت قديم أو fallback)، فبنستخدم getattr.
+    """
+    lines = [f'<card id="{card.id}">']
+    arabic_text = (getattr(card, "body_ar", None) or "").strip() if arabic else ""
+    if arabic_text:
+        lines += ["Arabic (AR):", arabic_text]
+    else:
+        lines += [
+            f"Statement: {card.statement}",
+            f"Evidence: {card.evidence}",
+            f"Method: {card.method}",
+            f"So what: {card.so_what}",
+        ]
+    lines.append("</card>")
+    return "\n".join(lines)
 
 
 def _plain(value: float) -> str:
@@ -72,7 +93,7 @@ def run(
     if not cards:  # مفيش كروت صالحة: مفيش داعي لنداء الموديل
         return AnalystOutput(_NOT_COVERED[language], [], language, computed)
 
-    parts = [_card_block(card) for card in cards]
+    parts = [_card_block(card, arabic=language == "ar") for card in cards]
     if computed is not None and computed.ok and computed.value is not None:
         lines = []
         if computed.source:  # the card whose recipe produced the number, when known
