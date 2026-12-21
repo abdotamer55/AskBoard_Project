@@ -105,7 +105,7 @@ The build re-runs each recipe against the CSV, formats the result the way the ca
 | B | Ibrahim Mohamed | `askboard/lang.py`, `askboard/spec.py`, `askboard/llm.py`, `askboard/agents/analyst.py`, `askboard/guardrails/untrusted.py`, `prompts/` | Arabic normalization, spec extraction, the model interface, the Analyst and its prompts |
 | C | Mohamed Waleed Adly | `askboard/models.py`, `askboard/config.py`, `askboard/trace.py`, `askboard/pipeline.py`, `askboard/serve.py`, `askboard/agents/critic.py`, `askboard/guardrails/validate.py`, `askboard/guardrails/budget.py`, `tools/compute.py`, `eval/`, `tests/`, `web/` | The contracts, the Critic and the checks, the compute tool, the pipeline, the API, the tests and the golden set, the demo |
 
-`web/` is the existing frontend. It is not owned by any lane and was not modified: the API returns the result in the shape the frontend already expects.
+`web/` is the page: `index.html`, `styles.css` and `app.js`. Plain files with no build step and nothing loaded from the network, so it works offline and a person can read and edit it. `askboard/serve.py` serves them as they are, and the API below is what the page calls.
 
 ## How to run
 
@@ -115,7 +115,7 @@ cd AskBoard_Project
 
 python -m unittest discover -s tests -v    # the whole suite, offline, on the mock
 python tools/build_cards.py                # the cards still agree with the data
-python -m askboard.serve                   # the API the frontend talks to
+python -m askboard.serve                   # the UI and the API on http://127.0.0.1:8000
 python eval/run_eval.py                    # the golden set, with the numbers
 ```
 
@@ -123,11 +123,12 @@ Python 3.10 or newer, standard library only: there is nothing to install. A mode
 
 For a model key, copy `.env.example` to `.env` and put the key there: the package reads `.env` from the repository root on import, so `python -m askboard.serve` runs without an `export`. A variable already set in the shell wins over the file, and `.env` is gitignored.
 
-`python -m askboard.serve` prints the URL it is listening on and serves the frontend contract:
+`python -m askboard.serve` prints the URL it is listening on. Open it in a browser for the chat page; the page and the API talk over these four routes:
 
 ```
 POST /api/ask      {"question": "...", "project": "askboard"}  ->  PipelineResult
 GET  /api/health
+GET  /api/info             {"project": "...", "cards": 6, "model": "mock (offline)"}
 GET  /api/history?limit=20
 ```
 
