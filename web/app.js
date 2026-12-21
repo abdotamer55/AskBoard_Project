@@ -10,6 +10,8 @@
   var empty = document.getElementById("empty");
   var suggestions = document.getElementById("suggestions");
   var projectPill = document.getElementById("project-pill");
+  var projectName = document.getElementById("project-name");
+  var emptyTitle = document.getElementById("empty-title");
   var modelPill = document.getElementById("model-pill");
 
   /* The words the UI itself says. Arabic, because the page is. */
@@ -22,7 +24,9 @@
     rounds: "جولات",
     tokens: "توكِن",
     noModel: "مفيش موديل اتنده",
-    trace: "التتبع"
+    trace: "التتبع",
+    askPrefix: "اسأل عن ",
+    placeholder: "اكتب سؤالك... مثال: "
   };
 
   /* refusal_reason -> the sentence a person reads. The code itself is shown too. */
@@ -259,11 +263,34 @@
     });
   }
 
-  /* ---------- the header pills come from the API, not from a guess ---------- */
+  /* ---------- the label and the chips come from the API, not from a guess ---------- */
 
+  /* `egypt_houses` -> `Egypt Houses`: only used when the project file names nothing. */
   function prettyProject(id) {
     return String(id || "").replace(/[_-]+/g, " ").replace(/\b[a-z]/g, function (c) {
       return c.toUpperCase();
+    });
+  }
+
+  function labelProject(info) {
+    var name = info.project_name || prettyProject(info.project);
+    if (!name) return;
+    if (projectName) projectName.textContent = name;
+    if (projectPill && typeof info.cards === "number") projectPill.textContent = "كروت " + info.cards;
+  }
+
+  function labelTitle(info) {
+    if (!emptyTitle || !info.project_title) return;
+    emptyTitle.textContent = LABELS.askPrefix + info.project_title;
+  }
+
+  function fillSuggestions(questions) {
+    if (!suggestions || !questions || !questions.length) return; /* keep the shipped chips */
+    suggestions.textContent = "";
+    questions.forEach(function (question) {
+      var chip = el("button", "suggestion", String(question));
+      chip.type = "button";
+      suggestions.appendChild(chip);
     });
   }
 
@@ -272,8 +299,12 @@
       return response.ok ? response.json() : null;
     }).then(function (info) {
       if (!info) return;
-      if (typeof info.cards === "number" && info.project) {
-        projectPill.textContent = "كروت " + info.cards + " · " + prettyProject(info.project);
+      labelProject(info);
+      labelTitle(info);
+      fillSuggestions(info.suggestions);
+      /* the example in the question box is this project's first question, not a fixed one */
+      if (input && info.suggestions && info.suggestions.length) {
+        input.placeholder = LABELS.placeholder + info.suggestions[0];
       }
       if (info.model) modelPill.textContent = "الموديل: " + info.model;
     }).catch(function () { /* the page still works with the defaults it shipped with */ });

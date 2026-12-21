@@ -17,4 +17,8 @@ Rules this page keeps:
 - **Arabic first.** The page is `dir="rtl"`; the question box and the answer text are `dir="auto"`, so an Arabic answer reads right to left and an English one left to right. Arabic lines get more leading than the Latin ones, and a number in an answer is set heavier and tabular so it reads at a glance.
 - **The mock is enough.** Nothing here needs a model key: it runs on the offline mock like the tests do.
 
-`GET /api/info` fills the two pills in the header (the project name, the card count and which model is answering), so the page says what is actually running instead of a fixed label.
+`GET /api/info` labels the page: the dataset name in the header, the landing line, the
+question chips, the card count and which model is answering. The words come from
+`data/project.yaml`, so pointing the project at another dashboard renames the page without
+touching these three files. What ships in `index.html` is only the fallback the API replaces,
+so the page still reads correctly if the request fails.

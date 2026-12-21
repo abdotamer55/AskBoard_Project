@@ -118,7 +118,10 @@ class StaticUiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("application/json", ctype)
         payload = json.loads(body)
-        self.assertEqual(set(payload), {"project", "cards", "model"})
+        self.assertEqual(
+            set(payload),
+            {"project", "project_name", "project_title", "suggestions", "cards", "model"},
+        )
         self.assertEqual(payload["cards"], len(card_store.load_cards()))
         self.assertTrue(payload["project"])
         self.assertEqual(payload["model"], "mock (offline)")
