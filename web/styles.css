@@ -1,4 +1,37 @@
-/* owner: C | the AskBoard chat UI: hand-written CSS, no framework, no CDN, no web font */
+/* owner: C | the AskBoard chat UI: hand-written CSS, no framework, no CDN.
+   The typeface is Cairo, shipped inside the repo, so the page needs no network. */
+
+/* ---------- Cairo, self-hosted ----------
+   One variable file per subset covers every weight from 400 to 700, so the
+   page carries three files and no request leaves this origin. The files and
+   their licence (OFL 1.1) sit in web/assets/fonts/. */
+
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/cairo-arabic.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/cairo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Cairo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/assets/fonts/cairo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   --bg: #eef1f6;
@@ -23,6 +56,8 @@
   --red-700: #b91c1c;
   --radius: 14px;
   --font: "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, "Noto Naskh Arabic", "DejaVu Sans", system-ui, sans-serif;
+  --leading-ar: 1.9;   /* Arabic sits on a deeper baseline: it needs more air than Latin */
+  --leading-ui: 1.55;
   --mono: ui-monospace, "SFMono-Regular", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
 
@@ -37,7 +72,11 @@ body {
   color: var(--ink);
   font-family: var(--font);
   font-size: 16px;
-  line-height: 1.6;
+  line-height: var(--leading-ui);
+  font-variant-numeric: tabular-nums;  /* 1,234,567 keeps its columns */
+  font-feature-settings: "tnum" 1, "kern" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   display: flex;
   justify-content: center;
 }
@@ -80,15 +119,17 @@ body {
 
 .brand-text h1 {
   margin: 0;
-  font-size: 21px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -.01em;
+  line-height: 1.3;
+  letter-spacing: 0;  /* negative tracking pulls Arabic letters together */
   color: var(--ink);
 }
 
 .brand-text p {
-  margin: 2px 0 0;
-  font-size: 13.5px;
+  margin: 1px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--muted);
 }
 
@@ -153,16 +194,17 @@ body {
 
 .empty h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 23px;
   font-weight: 700;
+  line-height: 1.4;
   color: var(--ink);
 }
 
 .empty-lead {
-  margin: 14px 0 24px;
+  margin: 12px 0 24px;
   max-width: 575px;
-  font-size: 15px;
-  line-height: 1.95;
+  font-size: 15.5px;
+  line-height: 2;
   color: var(--muted);
 }
 
@@ -176,7 +218,8 @@ body {
 
 .suggestion {
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 500;
   color: var(--teal-700);
   background: var(--mint-50);
   border: 1px solid var(--mint-100);
@@ -204,7 +247,7 @@ body {
   background: var(--ink);
   color: #fff;
   font-size: 16px;
-  line-height: 1.5;
+  line-height: 1.75;
   padding: 10px 16px;
   border-radius: 14px 14px 14px 6px;
   white-space: pre-wrap;
@@ -226,6 +269,7 @@ body {
   gap: 8px;
   font-size: 14px;
   font-weight: 700;
+  line-height: 1.5;
   color: var(--teal-700);
 }
 
@@ -238,11 +282,24 @@ body {
 }
 
 .card-text {
-  margin: 9px 0 0;
+  margin: 8px 0 0;
   font-size: 17px;
-  line-height: 1.65;
+  font-weight: 400;
+  line-height: var(--leading-ar);
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+/* An English answer does not need the room Arabic takes: same size, less leading. */
+.card-text[lang="en"] { line-height: 1.7; }
+
+/* A number in an answer carries the point of it: it is the one thing set heavier,
+   with tabular digits so two answers line up when they are read one under the other. */
+.card-text .num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+  white-space: nowrap;
 }
 
 .card-chips {
@@ -253,14 +310,16 @@ body {
 }
 
 .cite {
-  font-family: var(--mono);
-  font-size: 13px;
+  font-family: inherit;  /* a card id in the same face as the answer, not in a second typeface */
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   color: #0b4f4a;
   background: var(--mint-50);
   border: 1px solid var(--mint-line);
   border-radius: 7px;
-  padding: 4px 8px;
+  padding: 5px 9px;
 }
 
 .card-meta {
@@ -269,15 +328,18 @@ body {
   align-items: center;
   gap: 10px;
   margin-top: 10px;
-  font-size: 13.5px;
+  font-size: 13px;
+  line-height: 1.6;
   color: var(--muted);
 }
 
 .card-meta .sep { color: #d1d5db; }
 
 .badge {
-  font-family: var(--mono);
-  font-size: 13px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   color: #475467;
   background: #f2f4f7;
@@ -337,8 +399,8 @@ body {
 
 .trace-list .step { color: #475467; font-weight: 600; }
 .trace-list .note {
-  font-family: var(--mono);
-  font-size: 12px;
+  font-family: var(--mono);  /* machine keys and values stay in a face where 0 and O differ */
+  font-size: 11.5px;
   color: var(--faint);
   direction: ltr;
   unicode-bidi: embed;

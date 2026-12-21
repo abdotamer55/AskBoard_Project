@@ -81,9 +81,37 @@
   }
 
   function cardText(text) {
-    var p = el("p", "card-text", text || "");
+    var p = el("p", "card-text");
     p.setAttribute("dir", "auto"); /* an Arabic answer reads right to left, an English one left to right */
+    p.setAttribute("lang", /[\u0600-\u06FF]/.test(text || "") ? "ar" : "en"); /* Arabic lines get the deeper leading */
+    paintNumbers(p, String(text || ""));
     return p;
+  }
+
+  /* A number inside an answer is what the answer is about, so it is set in its own
+     span: heavier, tabular, isolated from the direction of the sentence around it.
+     A digit that is part of a word or an id (HS-001, A3) is left alone. */
+  var NUMBER = /\d[\d,]*(?:\.\d+)?%?(?:\s?(?:EGP|LE|ج\.م|جنيه))?/g;
+
+  function startsNumber(text, at) {
+    if (at === 0) return true;
+    return !/[A-Za-z0-9_\-\/]/.test(text.charAt(at - 1));
+  }
+
+  function paintNumbers(node, text) {
+    var last = 0;
+    var found;
+    NUMBER.lastIndex = 0;
+    while ((found = NUMBER.exec(text)) !== null) {
+      var value = found[0];
+      if (!startsNumber(text, found.index)) {
+        continue; /* part of a word or an id: leave it in the plain text */
+      }
+      if (found.index > last) node.appendChild(document.createTextNode(text.slice(last, found.index)));
+      node.appendChild(el("span", "num", value));
+      last = found.index + value.length;
+    }
+    if (last < text.length) node.appendChild(document.createTextNode(text.slice(last)));
   }
 
   function addMeta(box, parts) {
