@@ -1,10 +1,12 @@
 # owner: B | with MockLLM, every citation is inside the hits (contract 3) | empty on purpose, this file is filled by B
 # owner: B | with MockLLM, every citation is inside the hits (contract 3)
+import re
 import unittest
 from dataclasses import replace
 
 from askboard.agents.analyst import run
 from askboard.cards import load_cards
+from askboard.guardrails.validate import numbers_outside
 from askboard.llm import MockLLM
 from askboard.models import ComputeResult, Hit
 
@@ -92,6 +94,43 @@ class AnalystContractTests(unittest.TestCase):
         self.assertIn("<review_note>\ncite a card\n</review_note>", user)
         self.assertTrue(user.rstrip().endswith("</question>"))
         self.assertLessEqual(max_tokens, 800)
+
+    def test_an_arabic_question_gets_the_card_in_arabic(self):
+        llm = Recorder("ok")
+        run("إيه وسيط سعر الطلب؟", self.hits, None, llm=llm)
+        user = llm.calls[0][1]
+        self.assertIn("Arabic (AR):", user)
+        self.assertIn("وسيط سعر الطلب", user)
+        self.assertNotIn("Statement:", user)  # مفيش نفس الكارت مرتين
+
+    def test_an_english_question_gets_the_english_sections_only(self):
+        llm = Recorder("ok")
+        run("What is the median asking price?", self.hits, None, llm=llm)
+        user = llm.calls[0][1]
+        self.assertIn("Statement:", user)
+        self.assertNotIn("Arabic (AR):", user)
+        self.assertIsNone(re.search(r"[\u0600-\u06FF]", user), "عربي في prompt إنجليزي")
+
+    def test_a_card_with_no_arabic_text_is_still_sent_in_english(self):
+        english_only = replace(self.cards[0], body_ar=None)
+        llm = Recorder("ok")
+        run("إيه وسيط سعر الطلب؟", hits_of([english_only]), None, llm=llm)
+        user = llm.calls[0][1]
+        self.assertIn("Statement:", user)
+        self.assertNotIn("Arabic (AR):", user)
+
+    def test_the_arabic_block_carries_no_figure_the_english_does_not(self):
+        """السؤال العربي بيتبعت بالبلوك العربي بس، فلازم كل رقم فيه يكون موجود في
+        الأقسام الإنجليزية كمان (اللي الـCritic بيقبل الأرقام منها)، وإلا إجابة
+        عربية صح هتترفض. بتتحقق على كروت الريبو كلها."""
+        for card in load_cards():
+            if not card.body_ar:
+                continue
+            self.assertEqual(
+                numbers_outside(card.body_ar, [card]),
+                [],
+                f"{card.id}: رقم في البلوك العربي مش في الأقسام الإنجليزية",
+            )
 
 
 if __name__ == "__main__":
