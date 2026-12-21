@@ -128,9 +128,29 @@ For a model key, copy `.env.example` to `.env` and put the key there: the packag
 ```
 POST /api/ask      {"question": "...", "project": "askboard"}  ->  PipelineResult
 GET  /api/health
-GET  /api/info             {"project": "...", "cards": 6, "model": "mock (offline)"}
+GET  /api/info             {"project": "...", "project_name": "Egypt Houses",
+                           "project_title": "...", "suggestions": [...],
+                           "cards": 6, "model": "mock (offline)"}
 GET  /api/history?limit=20
 ```
+
+### Another dashboard
+
+The page carries no dataset name of its own. `data/project.yaml` holds the four lines it shows,
+and `/api/info` hands them to `web/`:
+
+```yaml
+slug: egypt_houses            # the `project:` the cards carry
+name: Egypt Houses            # the header label
+title: سوق العقارات في مصر      # the landing line reads: اسأل عن <title>
+suggestions:                  # the question chips, one per line
+  - إيه وسيط سعر المتر للشقق؟
+```
+
+Change the file and the header, the landing line and the chips follow. Leave it out and the
+label falls back to the cards' `project:` (`retail_sales` -> "Retail Sales"). The words are
+written by hand, not by a model: the page has to label itself offline, with no key and no
+network.
 
 `PipelineResult` keeps the snake_case names, so the frontend maps nothing: `answer`, `citations`, `refused`, `refusal_reason`, `needs_clarification`, `rounds`, `tokens_used`, `trace`. A clarification arrives as plain text in `answer` with `needs_clarification: true`, and any error comes back as `{"error": "..."}` with a 400 or a 500.
 
