@@ -11,7 +11,9 @@ GET  /                     web/index.html
 GET  /styles.css /app.js   the rest of web/, and /assets/... from assets/ (then web/assets/)
 POST /api/ask              {"question": "...", "project": "askboard"}  ->  PipelineResult
 GET  /api/health
-GET  /api/info             {"project": "...", "cards": 6, "model": "mock (offline)"}
+GET  /api/info             {"project": "...", "project_name": "Egypt Houses",
+                           "project_title": "...", "suggestions": [...],
+                           "cards": 6, "model": "mock (offline)"}
 GET  /api/history?limit=20
 
 Errors come back as {"error": "..."} with 400 or 500. A run that passes the
@@ -34,6 +36,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from askboard import cards as card_store
 from askboard import pipeline
+from askboard.project import load_project
 from askboard.guardrails import validate
 from askboard.guardrails.budget import BudgetExceeded
 from askboard.lang import detect_language
@@ -122,10 +125,24 @@ def _cards_summary() -> tuple[str, int]:
 
 
 def info() -> dict:
-    """What the page needs to label itself, without a second source of truth."""
+    """What the page needs to label itself, without a second source of truth.
+
+    `project` is the id the cards carry; the label the page shows comes from
+    `data/project.yaml`, falling back to that id. The page reads all of it from
+    here, so no dataset name is written into `web/`.
+    """
     project, count = _cards_summary()
+    label = load_project(fallback_slug=project)
     choice = (os.environ.get("ASKBOARD_LLM") or "mock").strip().lower()
-    return {"project": project, "cards": count, "model": _MODEL_LABELS.get(choice, choice)}
+    payload = {
+        "project": project or label.slug,
+        "project_name": label.name,
+        "project_title": label.title,
+        "suggestions": list(label.suggestions),
+        "cards": count,
+        "model": _MODEL_LABELS.get(choice, choice),
+    }
+    return payload
 
 
 _BUDGET_TEXT = {
