@@ -121,6 +121,8 @@ python eval/run_eval.py                    # the golden set, with the numbers
 
 Python 3.10 or newer, standard library only: there is nothing to install. A model key is optional and goes in the environment, never in the repo. With no key the mock answers out of the prompt it was given, which is what CI and the tests use.
 
+For a model key, copy `.env.example` to `.env` and put the key there: the package reads `.env` from the repository root on import, so `python -m askboard.serve` runs without an `export`. A variable already set in the shell wins over the file, and `.env` is gitignored.
+
 `python -m askboard.serve` prints the URL it is listening on and serves the frontend contract:
 
 ```
