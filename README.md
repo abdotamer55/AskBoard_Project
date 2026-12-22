@@ -159,6 +159,28 @@ never calls a model to label itself: it reads this file, so it still works offli
 
 `PipelineResult` keeps the snake_case names, so the frontend maps nothing: `answer`, `citations`, `refused`, `refusal_reason`, `needs_clarification`, `rounds`, `tokens_used`, `trace`. A clarification arrives as plain text in `answer` with `needs_clarification: true`, and any error comes back as `{"error": "..."}` with a 400 or a 500.
 
+## Deploy it
+
+`render.yaml` is a Render Blueprint for one free web service: no paid plan, no key in the repository, and nothing to install (the app is the standard library alone).
+
+1. On Render: **New -> Blueprint**, connect `abdotamer55/AskBoard_Project`, and pick the branch that carries `render.yaml`.
+2. Render reads the file and asks for the one variable marked `sync: false` (`GEMINI_API_KEY`). Leave it empty to run on the mock, or paste a key to answer with Gemini.
+3. Create the Blueprint. The first build takes a few minutes; the service then answers on `https://<service-name>.onrender.com`, with `GET /api/health` returning `{"status": "ok"}` and the chat page at the root.
+
+The URL is public: anyone who has it can open the page and ask questions against the cards.
+
+What the free instance does, so nobody is surprised on demo day:
+
+- It **sleeps after 15 idle minutes** and wakes on the next request in about a minute. Open the link once before the demo and the page is warm.
+- Its filesystem is **ephemeral**: `/api/history` starts empty after a wake or a redeploy. The cards, the CSV and the page are in the repository and come back with the service.
+- 0.1 CPU and 512 MB are enough: the service sits at about 60 MB resident with the cards and the CSV loaded. 750 free instance hours a month covers one service that never sleeps.
+
+The model is the environment's, as everywhere else: the Blueprint sets `ASKBOARD_LLM=mock`, which needs no key and is the same model CI and the eval run. For real answers set `ASKBOARD_LLM=gemini` and a `GEMINI_MODEL`, paste `GEMINI_API_KEY`, and redeploy. No code changes: `askboard/serve.py` reads the host's `PORT` and binds `0.0.0.0` when it is set, and still binds `127.0.0.1:8000` locally.
+
+`data/vectors.json` is gitignored, so a fresh deploy retrieves with BM25 alone until `python tools/build_cards.py` writes the store. That is the documented fallback, not a broken deploy.
+
+After this branch merges, point the service at `main` in **Settings -> Build & Deploy -> Branch**, or it keeps deploying the branch the Blueprint was created from.
+
 ## The eval
 
 `eval/golden.jsonl` is the golden set: one case per line, and every case has exactly one expected outcome, an answer, a refusal or a clarification. A case that expects an answer also names the cards that must be cited and, where the number is fixed, the value.
