@@ -159,6 +159,27 @@ never calls a model to label itself: it reads this file, so it still works offli
 
 `PipelineResult` keeps the snake_case names, so the frontend maps nothing: `answer`, `citations`, `refused`, `refusal_reason`, `needs_clarification`, `rounds`, `tokens_used`, `trace`. A clarification arrives as plain text in `answer` with `needs_clarification: true`, and any error comes back as `{"error": "..."}` with a 400 or a 500.
 
+## Deploy it
+
+The repository deploys to Vercel on the free Hobby plan: one Vercel Function and the page as static files, no card, nothing to install (the app is the standard library alone).
+
+`api/index.py` is the four routes of `askboard/serve.py` as a WSGI application, and `vercel.json` does the routing: every `/api/...` request goes to that function with its path intact, `/` serves `web/index.html`, `/styles.css` and `/app.js` come from `web/`, `/assets/fonts/...` from `web/assets/fonts/`, and the logo and the icon from `assets/`. The JSON, the status codes and the CORS header are the local server's, because the answers come from the same functions.
+
+1. On Vercel: **Add New -> Project**, import `abdotamer55/AskBoard_Project`, and pick the branch that carries `api/index.py` and `vercel.json`.
+2. Framework Preset: **Other**. Leave the build and output settings alone: there is no build step.
+3. Optional, under **Environment Variables**: `ASKBOARD_LLM` = `mock` (the default, no key, the model CI and the eval run) or `gemini` with `GEMINI_MODEL` and `GEMINI_API_KEY` for real answers.
+4. Deploy. The page is at the root, and `GET /api/health` returns `{"status": "ok"}`.
+
+The URL is public: anyone who has it can open the page and ask questions against the cards.
+
+What a serverless host changes, so nobody is surprised on demo day:
+
+- **The history is per instance.** `/api/history` returns what the instance that answers has seen; it is empty after a cold start and it is not shared between instances. The page does not depend on it (`web/app.js` never calls it), and the route stays so the API keeps the shape it has locally.
+- **Nothing is written to disk.** The cards, the CSV and the page are read from the read-only bundle. `data/vectors.json` is gitignored, so a fresh deploy retrieves with BM25 alone until `python tools/build_cards.py` writes the store. That is the documented fallback, not a broken deploy.
+- **The function sleeps when idle.** The first request after a quiet spell pays a cold start of a second or two, including the one-time card check at import.
+
+`python api/index.py` runs the same application locally on `http://127.0.0.1:8000` (or `PORT`), so the deployment can be checked before it is made. `askboard/serve.py` is untouched and is still what `python -m askboard.serve` runs.
+
 ## The eval
 
 `eval/golden.jsonl` is the golden set: one case per line, and every case has exactly one expected outcome, an answer, a refusal or a clarification. A case that expects an answer also names the cards that must be cited and, where the number is fixed, the value.
