@@ -1,0 +1,28 @@
+# owner: A (deploy) | one free Render web service: no paid plan, no key in the repository.
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> this repository -> the branch
+# that carries this file. Render reads the fields below, asks once for the one
+# variable marked sync: false, and creates the service.
+#
+# What the free instance costs and does: 0 USD, 0.1 CPU, 512 MB, spins down
+# after 15 idle minutes and takes about a minute to wake, ephemeral filesystem.
+services:
+  - type: web
+    name: askboard
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m askboard.serve
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      # mock = offline, no key, the same model CI and the eval run. Set it to
+      # gemini in the dashboard for real answers (needs the two below as well).
+      - key: ASKBOARD_LLM
+        value: mock
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      # Asked for once during Blueprint creation. Leave it empty to stay on the mock.
+      - key: GEMINI_API_KEY
+        sync: false
