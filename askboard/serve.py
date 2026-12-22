@@ -247,9 +247,21 @@ def create_server(host: str = "127.0.0.1", port: int = 0, runner=None) -> Thread
     return ThreadingHTTPServer((host, port), Handler)
 
 
+def _bind_address() -> tuple[str, int]:
+    """Where to listen: the host's `PORT` first, then `ASKBOARD_PORT`, then 127.0.0.1:8000.
+
+    A host that sets `PORT` (Render does, and defaults it to 10000) also expects
+    the app to accept connections from outside its own box, so when `PORT` is
+    set the default host becomes `0.0.0.0`. A local run keeps `127.0.0.1`, so
+    the page is not on the network by accident.
+    """
+    port = int(os.environ.get("PORT") or os.environ.get("ASKBOARD_PORT") or "8000")
+    host = os.environ.get("ASKBOARD_HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
+    return host, port
+
+
 def main() -> None:
-    host = os.environ.get("ASKBOARD_HOST", "127.0.0.1")
-    port = int(os.environ.get("ASKBOARD_PORT", "8000"))
+    host, port = _bind_address()
     stale = validate.warm()  # read the data once now, not during the first request
     if stale:
         print(f"warning: {stale} card(s) no longer match the data; run tools/build_cards.py --check")
