@@ -1,0 +1,2 @@
+# AskBoard runs on the Python standard library alone: there is nothing to install.
+# The file is here so the host detects a Python service and has a build step to run.
