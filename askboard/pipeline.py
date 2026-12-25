@@ -107,6 +107,21 @@ def _tidy(result: ComputeResult, metric: str | None) -> ComputeResult:
     return replace(result, value=float(value))
 
 
+def _computed_decline_hint(result: ComputeResult) -> str:
+    """The review note for a decline that a computed value contradicts.
+
+    The model is told, once, that the slice asked was computed from the data, with
+    the value and the card whose recipe produced it. Nothing new is allowed: the
+    number is the compute tool's, and the Critic still checks it.
+    """
+    cite = f" and cite [{result.source}]" if result.source else ""
+    return (
+        f"A value for exactly the slice asked was computed from the data: {result.value:g}. "
+        f"State that value, say it was computed{cite}. "
+        "The question is covered, so do not answer that the cards do not cover it."
+    )
+
+
 def _compute_if_needed(spec: Spec, hits: list[Hit], trace: Trace) -> tuple[ComputeResult | None, bool]:
     """Run the compute tool only when no card states the slice the spec asks for.
 
@@ -162,6 +177,8 @@ def run(question: str, *, llm=None, store=None, budget: Budget | None = None) ->
 
     metered = _Metered(llm or get_llm())
     hint, verdict = "", None
+    has_computed = computed is not None and computed.ok and computed.value is not None
+    declined_once = False
     for round_no in range(1, budget.max_rounds + 1):  # rounds running out is a refusal; tokens raise
         budget.start_round()
         before = metered.tokens
@@ -169,7 +186,16 @@ def run(question: str, *, llm=None, store=None, budget: Budget | None = None) ->
         budget.charge(metered.tokens - before)  # raises BudgetExceeded past the cap
         trace.add("analyze", bool(output.answer.strip()), f"citations={','.join(output.citations) or '-'}", round_no)
 
-        if validate.is_decline(output):  # rule 6: "the cards do not cover that", no citation. Not worth a retry.
+        if validate.is_decline(output):  # rule 6: "the cards do not cover that", no citation
+            if has_computed and not declined_once:
+                # A value for the exact slice was computed from the data, so the question
+                # is covered and this decline is a misreading of rule 2 ("every number is
+                # in a card you cite"), not an honest refusal. Ask once more with the value
+                # and its card named. Without a computed value the decline stands at once.
+                declined_once = True
+                hint = _computed_decline_hint(computed)
+                trace.add("analyze", False, "declined; asked again with the computed value", round_no)
+                continue
             trace.add("critique", True, "model declined: the cards do not cover the question", round_no)
             return _refuse(trace, budget, spec, "not_covered")
 
