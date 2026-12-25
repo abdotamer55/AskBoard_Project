@@ -13,11 +13,14 @@ so nothing here needs a key or a connection.
 from __future__ import annotations
 
 import dataclasses
+import io
 import os
 import re
 import socket
 import sys
+import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -316,6 +319,157 @@ class GeminiTest(unittest.TestCase):
             provider.complete(SYSTEM, USER_EN)
         self.assertIn("GEMINI_API_KEY", str(caught.exception))
         self.assertEqual(calls, [])
+
+
+class _ScriptedTransport:
+    """A transport that answers from a list: a dict is returned, an Exception raised."""
+
+    def __init__(self, script):
+        self.script = list(script)
+        self.calls = []
+
+    def __call__(self, url, payload, headers, timeout):
+        self.calls.append({"url": url, "payload": payload, "headers": headers, "timeout": timeout})
+        item = self.script.pop(0) if self.script else RuntimeError("the script ran out")
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def answer(text):
+    return {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+
+
+def asked(transport):
+    """The model ids a scripted transport was asked for, in order."""
+    return [call["url"].split("/models/")[1].split(":")[0] for call in transport.calls]
+
+
+class GeminiFallbackTest(unittest.TestCase):
+    """A busy or slow model must not hold the answer: the next one is tried at once."""
+
+    def provider(self, transport, **kwargs):
+        kwargs.setdefault("api_key", "test-key")
+        kwargs.setdefault("fallbacks", ["second", "third"])
+        return llm.GeminiLLM(
+            model="primary",
+            base_url="https://example.test/v1beta",
+            transport=transport,
+            **kwargs,
+        )
+
+    def test_the_next_model_answers_when_the_first_is_busy(self):
+        transport = _ScriptedTransport(
+            [RuntimeError("HTTP 503: high demand"), answer("HS-001 says 2,750,000 EGP.")]
+        )
+        provider = self.provider(transport)
+        self.assertEqual(provider.complete(SYSTEM, USER_EN), "HS-001 says 2,750,000 EGP.")
+        self.assertEqual(asked(transport), ["primary", "second"])
+
+    def test_a_retired_model_id_falls_through_too(self):
+        transport = _ScriptedTransport([RuntimeError("HTTP 404: model not found"), answer("ok")])
+        provider = self.provider(transport)
+        self.assertEqual(provider.complete(SYSTEM, USER_EN), "ok")
+        self.assertEqual(asked(transport), ["primary", "second"])
+
+    def test_a_timeout_moves_to_the_next_model_with_a_short_timeout(self):
+        transport = _ScriptedTransport(
+            [TimeoutError("timed out"), TimeoutError("timed out"), answer("third answered")]
+        )
+        provider = self.provider(transport, attempt_timeout=0.5)
+        self.assertEqual(provider.complete(SYSTEM, USER_EN), "third answered")
+        self.assertEqual(asked(transport), ["primary", "second", "third"])
+        for call in transport.calls:
+            self.assertLessEqual(call["timeout"], 0.5)
+
+    def test_the_busy_model_is_not_asked_twice(self):
+        transport = _ScriptedTransport([RuntimeError("HTTP 503"), RuntimeError("HTTP 503"), answer("ok")])
+        provider = self.provider(transport)
+        provider.complete(SYSTEM, USER_EN)
+        self.assertEqual(asked(transport), ["primary", "second", "third"])
+
+    def test_the_whole_chain_failing_is_one_readable_arabic_error(self):
+        transport = _ScriptedTransport([RuntimeError("HTTP 503"), RuntimeError("timed out")])
+        provider = self.provider(transport)
+        with self.assertRaises(llm.ModelUnavailable) as caught:
+            provider.complete(SYSTEM, USER_EN)
+        self.assertEqual(str(caught.exception), llm.MODEL_UNAVAILABLE_AR)
+        self.assertTrue(ARABIC.search(str(caught.exception)))
+        self.assertEqual(asked(transport), ["primary", "second", "third"])
+
+    def test_the_budget_stops_the_chain_instead_of_stalling(self):
+        class Slow:
+            def __init__(self):
+                self.calls = 0
+
+            def __call__(self, url, payload, headers, timeout):
+                self.calls += 1
+                time.sleep(0.06)  # longer than the whole budget
+                raise TimeoutError("timed out")
+
+        slow = Slow()
+        provider = self.provider(slow, total_budget=0.05)
+        with self.assertRaises(llm.ModelUnavailable):
+            provider.complete(SYSTEM, USER_EN)
+        self.assertEqual(slow.calls, 1, "the budget was gone, so the second model was not tried")
+
+    def test_the_fallback_list_comes_from_the_environment(self):
+        with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "a-flash, b-flash-lite"}):
+            provider = llm.GeminiLLM(api_key="k", model="primary")
+        self.assertEqual(provider.model_chain(), ["primary", "a-flash", "b-flash-lite"])
+        with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "none"}):
+            provider = llm.GeminiLLM(api_key="k", model="primary")
+        self.assertEqual(provider.model_chain(), ["primary"])
+
+    def test_the_default_chain_is_the_documented_flash_list(self):
+        # The ids were checked against https://ai.google.dev/gemini-api/docs/models
+        # on 2026-12-25; this guards against a typo, not against Google retiring one.
+        with mock.patch.dict(os.environ, {}, clear=True):
+            provider = llm.GeminiLLM(api_key="k", model="gemini-3.8-flash")
+        chain = provider.model_chain()
+        self.assertEqual(chain[0], "gemini-3.8-flash")
+        self.assertGreaterEqual(len(chain), 2)
+        for model in chain[1:]:
+            self.assertRegex(model, r"^gemini-3\.\d+-flash(-lite)?$")
+
+    def test_the_key_never_reaches_the_error_or_the_log(self):
+        secret = "AIzaSyD-EXAMPLE-KEY-1234567890"
+        transport = _ScriptedTransport(
+            [
+                RuntimeError(f"400 bad request: key={secret}"),
+                RuntimeError(f"HTTP 503 for x-goog-api-key: {secret}"),
+                RuntimeError(secret),
+            ]
+        )
+        provider = self.provider(transport, api_key=secret)
+        with self.assertLogs("askboard.llm", level="WARNING") as logs:
+            with self.assertRaises(llm.ModelUnavailable) as caught:
+                provider.complete(SYSTEM, USER_EN)
+        self.assertNotIn(secret, str(caught.exception))
+        self.assertNotIn(secret, "\n".join(logs.output))
+        self.assertIn("***", "\n".join(logs.output))
+
+    def test_the_default_transport_asks_each_model_once(self):
+        """The real transport must not spend the budget retrying the busy model."""
+
+        def busy(request, timeout=None):
+            raise urllib.error.HTTPError(
+                request.full_url, 503, "high demand", {}, io.BytesIO(b'{"error": "high demand"}')
+            )
+
+        provider = llm.GeminiLLM(api_key="k", model="primary", fallbacks=["second"])
+        with mock.patch("urllib.request.urlopen", side_effect=busy) as opener:
+            with self.assertRaises(llm.ModelUnavailable):
+                provider.complete(SYSTEM, USER_EN)
+        self.assertEqual(opener.call_count, 2)
+
+    def test_redact_takes_the_key_and_the_common_shapes_out(self):
+        secret = "AIzaSyD-EXAMPLE-KEY-1234567890"
+        text = f"failed key={secret} api_key: abc123 token=zzz authorization: Bearer {secret}"
+        out = llm.redact(text, secret)
+        for gone in (secret, "abc123", "zzz"):
+            self.assertNotIn(gone, out)
+        self.assertIn("***", out)
 
 
 class FactoryTest(unittest.TestCase):
