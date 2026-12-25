@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "python3 tools/build_cards.py || python tools/build_cards.py || echo 'vectors: build step did not run, the deploy continues on BM25'",
+  "outputDirectory": ".",
   "rewrites": [
     {
       "source": "/api/:path*",
