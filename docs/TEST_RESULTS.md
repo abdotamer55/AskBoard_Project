@@ -7,7 +7,7 @@ and no model key, so every figure below comes from the mock model.
 
 | Check | Command | Result |
 | ----- | ------- | ------ |
-| Unit and contract tests | `python -m unittest discover -s tests` | 391 tests, all pass |
+| Unit and contract tests | `python -m unittest discover -s tests` | 393 tests, all pass |
 | Cards agree with the data | `python tools/build_cards.py --check` | 6 cards, 36 checks, 21 pass, 0 fail, 15 skipped |
 | Golden set (offline mock) | `python eval/run_eval.py` | cases: 17   passed: 17   accuracy: 100% |
 
@@ -65,6 +65,7 @@ change, not a code change.
   store, built by the deploy (6 cards, model gemini, dim 3072), so the live
   deployment retrieves hybrid while CI stays on BM25. The live checks on 25
   December 2026: the four chips answer with the right cards, the computed Maadi
-  slice answers 9,403 EGP, `What is the rental yield in Cairo?` and `Who is the
-  best player?` refuse with `metric_not_covered` and 0 tokens, and `إيه الوضع في
-  السوق؟` asks one clarifying question.
+  slice answers 9,403 EGP and carries no sentence about another slice,
+  `What is the rental yield in Cairo?` and `Who is the best player?` refuse with
+  `metric_not_covered` and 0 tokens, and `إيه الوضع في السوق؟` asks one
+  clarifying question.
