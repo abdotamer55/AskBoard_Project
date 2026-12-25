@@ -93,6 +93,8 @@ python tools/build_cards.py --check   # the same check, write nothing
 
 The build re-runs each recipe against the CSV, formats the result the way the card does, and asserts the figure appears in the Statement. Evidence lines tagged `(same recipe, filter City=Sheikh Zayed)` are re-run with that filter substituted and checked the same way. It never writes card text: a card is written by a person, and the build only proves the numbers. Exit 0 means every card agrees with the data, 1 means a card disagrees, 2 means a card or the CSV could not be read.
 
+Of the 36 checks, 21 compare a figure with the data and 15 are skipped by design. An evidence line is re-run only when it ends with a `(same recipe, ...)` marker that points back at the card's own recipe; the lines without one quote a figure that comes from elsewhere in the analysis, so there is no query to run and the tool does not invent one. The run says so under its summary line, and `--verbose` lists every skipped line with its reason. `docs/TEST_RESULTS.md` has the count and the reason.
+
 `tools/mine.py` goes the other way: for every metric, dimension and group with enough rows it computes the number a card would carry, keeps the combinations that say something, and prints them as candidate questions for a person to review. It never writes a card.
 
 `data/vocabulary.yaml` holds every metric and dimension in the extract with Arabic (fusha and Egyptian colloquial) and English synonyms and the aggregation each metric uses. A metric that is not in it is "not covered" and is refused, never replaced by the nearest guess.
