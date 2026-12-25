@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -46,15 +47,19 @@ from typing import Any, Callable, Iterable, Sequence
 __all__ = [
     "GeminiLLM",
     "MockLLM",
+    "ModelUnavailable",
     "OpenAICompatibleLLM",
     "Transport",
     "get_llm",
+    "redact",
 ]
 
 # A transport takes (url, payload, headers, timeout) and returns the decoded
 # JSON body. Tests pass a fake one, which is how the providers are checked
 # without a network.
 Transport = Callable[[str, dict, dict, float], dict]
+
+_LOG = logging.getLogger("askboard.llm")
 
 _CARD_ID = re.compile(r"\b[A-Z][A-Z0-9]{1,5}-\d{2,4}\b")
 _ARABIC = re.compile(r"[\u0600-\u06FF]")
@@ -68,6 +73,49 @@ _LABEL = re.compile(r"^(?:statement|evidence|method|so what|answer|note)\s*:\s*"
 # GEMINI_EMBED_MODEL when it moves.
 _GEMINI_EMBED_DEFAULT = "gemini-embedding-001"
 _OPENAI_EMBED_DEFAULT = "text-embedding-3-small"
+
+
+# ---------------------------------------------------------------------------
+# Gemini's fallback chain
+# ---------------------------------------------------------------------------
+
+# The Gemini API answers HTTP 503 "high demand" when one model is busy, while
+# another model answers at once. Waiting on the busy one is what the deployed
+# demo's user saw as an endless load, so complete() walks a short chain: the
+# primary model from GEMINI_MODEL first, then these.
+#
+# Every id below was checked against the model list at
+# https://ai.google.dev/gemini-api/docs/models on 2026-12-25. Model ids are
+# retired on a schedule that has nothing to do with this repo, so
+# GEMINI_FALLBACK_MODELS (comma-separated; "none" turns the chain off) is the
+# override for when one of them moves.
+_GEMINI_FALLBACK_DEFAULT = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+)
+
+# One model gets this long before the next one is tried, and the whole chain
+# gets the budget, so the user waits at most that long for an answer or a clear
+# error instead of the old 60s stall. Both stay under the serverless function's
+# limit.
+GEMINI_ATTEMPT_TIMEOUT = 12.0
+GEMINI_TOTAL_BUDGET = 30.0
+
+# Shown to the user when every model in the chain failed. It says what happened
+# and what to do, and it carries no provider text, no URL and no key.
+MODEL_UNAVAILABLE_AR = (
+    "الخدمة مشغولة دلوقتي ومقدرتش أجاوب على سؤالك. جرّب تسأل تاني بعد شوية."
+)
+
+
+class ModelUnavailable(RuntimeError):
+    """Every model in the chain failed, so there is no answer to give.
+
+    The message is safe to show to the user: it is MODEL_UNAVAILABLE_AR, with
+    nothing from the provider in it. The per-model failures are logged by the
+    provider instead, with the key taken out (see :func:`redact`).
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +269,26 @@ BACKOFF_SECONDS = 0.5
 MAX_RETRY_AFTER = 5.0
 
 
+# A secret must never reach a log line or an error body. One 503 that carried
+# the request back put a key into the host's log in plain text, so every error
+# text this module builds goes through `redact`. It knows the key value itself,
+# Google's AIza-prefixed keys, and the `key=` / `api_key=` / `token=` shape.
+_KEY_IN_TEXT = re.compile(
+    r"(?i)\b(api[_-]?key|key|token|authorization)(\s*[=:]\s*)[^\s&,'\"]+"
+)
+_GOOGLE_KEY = re.compile(r"AIza[0-9A-Za-z_\-]{10,}")
+
+
+def redact(text: object, *secrets: str) -> str:
+    """`text` with secrets taken out: the given values, then the shapes above."""
+    out = str(text)
+    for secret in secrets:
+        if secret and len(secret) >= 6:
+            out = out.replace(secret, "***")
+    out = _GOOGLE_KEY.sub("***", out)
+    return _KEY_IN_TEXT.sub(r"\1\2***", out)
+
+
 def _retry_delay(error: urllib.error.HTTPError, attempt: int) -> float:
     """Seconds to wait before the next attempt.
 
@@ -267,15 +335,34 @@ def _post_json(
             except Exception:  # pragma: no cover - the body is a nicety, not the error
                 detail = ""
             if error.code not in RETRY_STATUSES or attempt >= attempts:
-                raise RuntimeError(f"{url} returned HTTP {error.code}: {detail}") from error
+                raise RuntimeError(redact(f"{url} returned HTTP {error.code}: {detail}")) from error
             sleep(_retry_delay(error, attempt))
         except urllib.error.URLError as error:
-            raise RuntimeError(f"could not reach {url}: {error.reason}") from error
+            raise RuntimeError(redact(f"could not reach {url}: {error.reason}")) from error
     raise RuntimeError(f"{url} failed after {attempts} attempts")  # pragma: no cover
 
 
 def _missing(name: str, what: str) -> RuntimeError:
     return RuntimeError(f"{name} is not set, so {what} cannot be called. Export it in the environment.")
+
+
+def _fallback_models_from_env() -> tuple[str, ...]:
+    """The fallback list: the default one, or GEMINI_FALLBACK_MODELS when set."""
+    raw = os.environ.get("GEMINI_FALLBACK_MODELS")
+    if raw is None or not raw.strip():
+        return _GEMINI_FALLBACK_DEFAULT
+    if raw.strip().lower() in ("none", "off", "-"):
+        return ()
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+def _gemini_text(data: dict) -> str:
+    """The answer inside a generateContent response."""
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        return "".join(part.get("text", "") for part in parts).strip()
+    except (KeyError, IndexError, TypeError) as error:
+        raise RuntimeError(f"unexpected generateContent response: {data!r}") from error
 
 
 def _model_from_env(*names: str) -> str | None:
@@ -381,6 +468,9 @@ class GeminiLLM:
         embed_model: str | None = None,
         base_url: str | None = None,
         timeout: float = 60.0,
+        attempt_timeout: float = GEMINI_ATTEMPT_TIMEOUT,
+        total_budget: float = GEMINI_TOTAL_BUDGET,
+        fallbacks: Sequence[str] | None = None,
         transport: Transport | None = None,
     ) -> None:
         self.api_key = (
@@ -401,7 +491,26 @@ class GeminiLLM:
             or "https://generativelanguage.googleapis.com/v1beta"
         ).rstrip("/")
         self.timeout = timeout
+        # complete() walks a chain (see the constants at the top of this module).
+        self.attempt_timeout = attempt_timeout
+        self.total_budget = total_budget
+        self.fallbacks = (
+            tuple(fallbacks) if fallbacks is not None else _fallback_models_from_env()
+        )
         self._transport: Transport = transport or _post_json
+
+    def model_chain(self) -> list[str]:
+        """The models complete() tries, in order: the primary, then the fallbacks.
+
+        An id that appears twice is tried once, and an empty id is dropped, so
+        the chain is exactly the distinct model names to ask.
+        """
+        chain: list[str] = []
+        for name in (self.model, *self.fallbacks):
+            name = (name or "").strip()
+            if name and name not in chain:
+                chain.append(name)
+        return chain
 
     def complete(self, system: str, user: str, max_tokens: int = 800) -> str:
         self._require_key()
@@ -412,17 +521,36 @@ class GeminiLLM:
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"maxOutputTokens": int(max_tokens)},
         }
-        data = self._transport(
-            f"{self.base_url}/models/{self.model}:generateContent",
-            payload,
-            self._headers(),
-            self.timeout,
-        )
-        try:
-            parts = data["candidates"][0]["content"]["parts"]
-            return "".join(part.get("text", "") for part in parts).strip()
-        except (KeyError, IndexError, TypeError) as error:
-            raise RuntimeError(f"unexpected generateContent response: {data!r}") from error
+        deadline = time.monotonic() + float(self.total_budget)
+        failures: list[str] = []
+        for model in self.model_chain():
+            # A short timeout per model, and never more than the budget left, so
+            # the next model starts while the user is still waiting.
+            timeout = min(float(self.attempt_timeout), deadline - time.monotonic())
+            if timeout <= 0:
+                failures.append(f"{model}: no time left in the budget")
+                break
+            try:
+                return _gemini_text(self._generate(model, payload, timeout))
+            except Exception as error:  # noqa: BLE001 - any failure means: the next model
+                # A 429, a 5xx, a timeout, a retired model id or a malformed
+                # answer: asking the next model beats waiting on this one again.
+                failures.append(redact(f"{model}: {error}", self.api_key))
+        _LOG.warning("every Gemini model failed: %s", " | ".join(failures))
+        raise ModelUnavailable(MODEL_UNAVAILABLE_AR) from None
+
+    def _generate(self, model: str, payload: dict, timeout: float) -> dict:
+        """One generateContent call, one attempt: the chain does the retrying.
+
+        The default transport retries 429 and 5xx on its own, which would spend
+        the whole budget on the model that is busy. So a default Gemini call
+        asks it for a single attempt; a transport a test passes in is called
+        as it is.
+        """
+        url = f"{self.base_url}/models/{model}:generateContent"
+        if self._transport is _post_json:
+            return _post_json(url, payload, self._headers(), timeout, attempts=1)
+        return self._transport(url, payload, self._headers(), timeout)
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         texts = list(texts)
