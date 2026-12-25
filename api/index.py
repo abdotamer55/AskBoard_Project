@@ -58,6 +58,7 @@ if str(_ROOT) not in sys.path:
 from askboard import pipeline, serve  # noqa: E402
 from askboard.guardrails import validate  # noqa: E402
 from askboard.guardrails.budget import BudgetExceeded  # noqa: E402
+from askboard.llm import ModelUnavailable  # noqa: E402
 
 __all__ = ["app", "make_app"]
 
@@ -182,6 +183,11 @@ def _ask(environ, start_response, method: str, run, history: deque, lock: thread
             result = run(question.strip())
         except BudgetExceeded as exc:
             result = serve._budget_refusal(exc, question)
+    except ModelUnavailable as exc:
+        # Every model in the chain failed. Its message is the user's own Arabic
+        # sentence, with no provider text and no key in it.
+        _LOG.warning("model unavailable: %s", exc)
+        return _json(start_response, 503, {"error": str(exc)}, method)
     except Exception:  # noqa: BLE001 - never show internals to the client
         _LOG.exception("pipeline failed")
         return _json(start_response, 500, {"error": "internal error"}, method)
