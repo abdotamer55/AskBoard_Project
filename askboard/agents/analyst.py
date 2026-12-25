@@ -66,6 +66,37 @@ def _card_block(card, arabic: bool = False) -> str:
     return "\n".join(lines)
 
 
+# نهاية الجملة: نقطة أو علامة استفهام، عربي أو إنجليزي، أو سطر جديد.
+_SENTENCE = re.compile(r"(?<=[.!?؟])\s+|\n+")
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩٫٬", "0123456789,.")
+
+
+def _value_forms(value: float) -> set[str]:
+    """كل شكل معقول للرقم المحسوب، بأرقام غربية ومن غير فاصلة آلاف."""
+    forms = set()
+    for text in (_plain(value), f"{float(value):,.2f}", f"{float(value):,}", f"{float(value):.2f}"):
+        forms.add(text.replace(",", ""))
+    return forms
+
+
+def _computed_only(answer: str, value: float) -> str:
+    """إجابة فيها رقم محسوب تفضل هي الجملة اللي فيها الرقم، مش أكتر.
+
+    الرقم المحسوب بيجاوب على شريحة مفيش كارت بيقولها، فالـ"So what" بتاع الكارت
+    بيكون عن شريحة تانية (مدينة أو نوع وحدة تاني)، ولصقها في الإجابة بيحط في
+    الإجابة اسم مكان السؤال مذكرهوش. الجملة اللي فيها الرقم هي الإجابة، فأي جملة
+    تانية بتتشال. لو الرقم مش ظاهر في أي جملة (صياغة غريبة) النص بيفضل زي ما هو.
+    """
+    sentences = [part.strip() for part in _SENTENCE.split(answer.strip()) if part.strip()]
+    forms = _value_forms(value)
+    keep = [
+        sentence
+        for sentence in sentences
+        if any(form in sentence.translate(_AR_DIGITS).replace(",", "") for form in forms)
+    ]
+    return " ".join(keep) if keep else answer
+
+
 def _plain(value: float) -> str:
     """الرقم بالأرقام العادية من غير أُس ولا .0 زيادة: 2750000.0 -> 2750000."""
     text = format(Decimal(repr(float(value))), "f")
@@ -109,6 +140,9 @@ def run(
     parts.append(f"<question>\n{_neutralize(question)}\n</question>")  # السؤال آخر حاجة، بعد الكروت
 
     answer = (llm or get_llm()).complete(_system_prompt(), "\n\n".join(parts), max_tokens=_MAX_TOKENS).strip()
+    if computed is not None and computed.ok and computed.value is not None:
+        # الرقم المحسوب بيخص شريحة معينة؛ كلام الكارت عن شريحة تانية مبيتبعتش معاه.
+        answer = _computed_only(answer, computed.value)
 
     allowed = [card.id for card in cards]
     found = list(dict.fromkeys(_CARD_ID.findall(answer)))

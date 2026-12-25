@@ -1,12 +1,14 @@
 # CODEOWNERS - one lane per path.
 #
 # A = Abdelrhman Tamer (@abdotamer55): data prep, vocabulary, build, embeddings, retrieval
-# B = teammate 1: Arabic normalization, spec extraction, model interface, Analyst
-# C = teammate 2: contracts, Critic and checks, compute tool, pipeline, API, tests, eval
+# B = Ibrahim Mohamed (@ibrahimbastawesy): Arabic normalization, spec extraction,
+#     model interface, Analyst
+# C = Mohamed Waleed Adly (@mo7amedwalid19-create): contracts, Critic and checks,
+#     compute tool, pipeline, API, tests, eval
 #
-# The two TODO handles below are placeholders. Replace them with the real GitHub
-# handles right after each teammate accepts the invite, otherwise GitHub cannot
-# request their review.
+# GitHub can only request a review from someone who is a collaborator on the
+# repository, so a lane's review request only starts working once its owner has
+# accepted the invite.
 
 *                           @abdotamer55
 
@@ -20,26 +22,26 @@
 /fixtures/                  @abdotamer55
 /docs/ARCHITECTURE.md       @abdotamer55
 
-/askboard/lang.py           @TODO-teammate-1
-/askboard/spec.py           @TODO-teammate-1
-/askboard/llm.py            @TODO-teammate-1
-/askboard/agents/analyst.py @TODO-teammate-1
-/askboard/guardrails/untrusted.py  @TODO-teammate-1
-/prompts/                   @TODO-teammate-1
-/tests/test_analyst_contract.py    @TODO-teammate-1
+/askboard/lang.py           @ibrahimbastawesy
+/askboard/spec.py           @ibrahimbastawesy
+/askboard/llm.py            @ibrahimbastawesy
+/askboard/agents/analyst.py @ibrahimbastawesy
+/askboard/guardrails/untrusted.py  @ibrahimbastawesy
+/prompts/                   @ibrahimbastawesy
+/tests/test_analyst_contract.py    @ibrahimbastawesy
 
-/askboard/models.py         @TODO-teammate-2
-/askboard/config.py         @TODO-teammate-2
-/askboard/trace.py          @TODO-teammate-2
-/askboard/pipeline.py       @TODO-teammate-2
-/askboard/serve.py          @TODO-teammate-2
-/askboard/agents/critic.py  @TODO-teammate-2
-/askboard/guardrails/validate.py   @TODO-teammate-2
-/askboard/guardrails/budget.py     @TODO-teammate-2
-/tools/compute.py           @TODO-teammate-2
-/eval/                      @TODO-teammate-2
-/tests/test_critic_contract.py     @TODO-teammate-2
-/tests/test_pipeline_contract.py   @TODO-teammate-2
-/tests/test_api_contract.py        @TODO-teammate-2
-/docs/DEMO_SCRIPT.md        @TODO-teammate-2
-/docs/TEST_RESULTS.md       @TODO-teammate-2
+/askboard/models.py         @mo7amedwalid19-create
+/askboard/config.py         @mo7amedwalid19-create
+/askboard/trace.py          @mo7amedwalid19-create
+/askboard/pipeline.py       @mo7amedwalid19-create
+/askboard/serve.py          @mo7amedwalid19-create
+/askboard/agents/critic.py  @mo7amedwalid19-create
+/askboard/guardrails/validate.py   @mo7amedwalid19-create
+/askboard/guardrails/budget.py     @mo7amedwalid19-create
+/tools/compute.py           @mo7amedwalid19-create
+/eval/                      @mo7amedwalid19-create
+/tests/test_critic_contract.py     @mo7amedwalid19-create
+/tests/test_pipeline_contract.py   @mo7amedwalid19-create
+/tests/test_api_contract.py        @mo7amedwalid19-create
+/docs/DEMO_SCRIPT.md        @mo7amedwalid19-create
+/docs/TEST_RESULTS.md       @mo7amedwalid19-create

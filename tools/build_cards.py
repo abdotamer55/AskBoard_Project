@@ -569,6 +569,42 @@ def run_checks(cards: Sequence[Card], data_override: Path | None) -> list[CheckR
     return results
 
 
+# A skip is a check with nothing to compare, never a pass. The plain reasons are
+# printed under the summary so a reviewer does not have to read this file to know
+# why a number is not 36 out of 36.
+_SKIP_PLAIN = {
+    "no recipe marker": (
+        'an evidence line with no "(same recipe, ...)" marker, so there is no recipe to re-run'
+    ),
+    "group_by recipes are not checked": (
+        "a card whose recipe has a group_by, so its headline is not a single number"
+    ),
+}
+
+
+def skip_note(results: Sequence[CheckResult]) -> str:
+    """One line under the summary: how many checks were skipped, and why.
+
+    The tool re-runs a recipe it was given. An evidence line that does not point
+    back at the card's recipe gives it nothing to run, and it will not invent a
+    query for one, so the line is skipped by design and stays the card author's
+    to defend. ``--verbose`` prints each skipped check with its own reason.
+    """
+    counts: dict[str, int] = {}
+    for result in results:
+        if result.status != SKIP:
+            continue
+        reason = _SKIP_PLAIN.get(result.detail, result.detail or "no reason given")
+        counts[reason] = counts.get(reason, 0) + 1
+    if not counts:
+        return ""
+    parts = "; ".join(
+        f"{count} {'check' if count == 1 else 'checks'}: {reason}"
+        for reason, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    )
+    return f"skipped by design, not passes, nothing to compare: {parts}. --verbose lists each one."
+
+
 def summarise(cards: Sequence[Card], results: Sequence[CheckResult]) -> dict[str, int]:
     return {
         "cards": len(cards),
@@ -805,6 +841,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{summary['cards']} cards, {summary['checks']} checks, {summary['pass']} pass, "
             f"{summary['fail']} fail, {summary['skipped']} skipped"
         )
+        note = skip_note(results)
+        if note:
+            print(note)
         print(vectors.note)
     return 1 if summary["fail"] else 0
 

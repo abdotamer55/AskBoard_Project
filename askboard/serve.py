@@ -40,6 +40,7 @@ from askboard.project import load_project
 from askboard.guardrails import validate
 from askboard.guardrails.budget import BudgetExceeded
 from askboard.lang import detect_language
+from askboard.llm import ModelUnavailable
 from askboard.models import PipelineResult
 
 __all__ = ["create_server", "main"]
@@ -236,6 +237,11 @@ def create_server(host: str = "127.0.0.1", port: int = 0, runner=None) -> Thread
                     result = run(question.strip())
                 except BudgetExceeded as exc:
                     result = _budget_refusal(exc, question)
+            except ModelUnavailable as exc:
+                # Every model in the chain failed. Its message is the user's
+                # own Arabic sentence, with no provider text and no key in it.
+                _LOG.warning("model unavailable: %s", exc)
+                return self._send(503, {"error": str(exc)})
             except Exception:  # noqa: BLE001 - never show internals to the client
                 _LOG.exception("pipeline failed")
                 return self._send(500, {"error": "internal error"})

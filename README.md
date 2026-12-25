@@ -93,6 +93,8 @@ python tools/build_cards.py --check   # the same check, write nothing
 
 The build re-runs each recipe against the CSV, formats the result the way the card does, and asserts the figure appears in the Statement. Evidence lines tagged `(same recipe, filter City=Sheikh Zayed)` are re-run with that filter substituted and checked the same way. It never writes card text: a card is written by a person, and the build only proves the numbers. Exit 0 means every card agrees with the data, 1 means a card disagrees, 2 means a card or the CSV could not be read.
 
+Of the 36 checks, 21 compare a figure with the data and 15 are skipped by design. An evidence line is re-run only when it ends with a `(same recipe, ...)` marker that points back at the card's own recipe; the lines without one quote a figure that comes from elsewhere in the analysis, so there is no query to run and the tool does not invent one. The run says so under its summary line, and `--verbose` lists every skipped line with its reason. `docs/TEST_RESULTS.md` has the count and the reason.
+
 `tools/mine.py` goes the other way: for every metric, dimension and group with enough rows it computes the number a card would carry, keeps the combinations that say something, and prints them as candidate questions for a person to review. It never writes a card.
 
 `data/vocabulary.yaml` holds every metric and dimension in the extract with Arabic (fusha and Egyptian colloquial) and English synonyms and the aggregation each metric uses. A metric that is not in it is "not covered" and is refused, never replaced by the nearest guess.
@@ -158,6 +160,28 @@ and suggests nothing). Then read `data/project.yaml` before you commit it. The p
 never calls a model to label itself: it reads this file, so it still works offline.
 
 `PipelineResult` keeps the snake_case names, so the frontend maps nothing: `answer`, `citations`, `refused`, `refusal_reason`, `needs_clarification`, `rounds`, `tokens_used`, `trace`. A clarification arrives as plain text in `answer` with `needs_clarification: true`, and any error comes back as `{"error": "..."}` with a 400 or a 500.
+
+## Deploy it
+
+The repository deploys to Vercel on the free Hobby plan: one Vercel Function and the page as static files, no card, nothing to install (the app is the standard library alone).
+
+`api/index.py` is the four routes of `askboard/serve.py` as a WSGI application, and `vercel.json` does the routing: every `/api/...` request goes to that function with its path intact, `/` serves `web/index.html`, `/styles.css` and `/app.js` come from `web/`, `/assets/fonts/...` from `web/assets/fonts/`, and the logo and the icon from `assets/`. The JSON, the status codes and the CORS header are the local server's, because the answers come from the same functions.
+
+1. On Vercel: **Add New -> Project**, import `abdotamer55/AskBoard_Project`, and pick the branch that carries `api/index.py` and `vercel.json`.
+2. Framework Preset: **Other**. `vercel.json` sets the build command and the output directory, so leave the dashboard's build settings alone: the build runs `tools/build_cards.py` and publishes the repository root, which is what the project served before it had a build step.
+3. Optional, under **Environment Variables**: `ASKBOARD_LLM` = `mock` (the default, no key, the model CI and the eval run) or `gemini` with `GEMINI_MODEL` and `GEMINI_API_KEY` for real answers.
+4. Deploy. The page is at the root, and `GET /api/health` returns `{"status": "ok"}`.
+
+The URL is public: anyone who has it can open the page and ask questions against the cards.
+
+What a serverless host changes, so nobody is surprised on demo day:
+
+- **The history is per instance.** `/api/history` returns what the instance that answers has seen; it is empty after a cold start and it is not shared between instances. The page does not depend on it (`web/app.js` never calls it), and the route stays so the API keeps the shape it has locally.
+- **The card vectors are built at deploy time.** `data/vectors.json` is gitignored, so it is not in the repository. `vercel.json`'s build command runs `tools/build_cards.py` with the project's own environment, and the store it writes ships inside the deployment: one embedding request over the six cards, per deploy, not per question. The step cannot fail the deploy - if the embed call, the key or the interpreter is missing, the command still exits 0 and the deployment serves on BM25 alone, which is the documented fallback.
+- **Nothing is written at runtime.** The cards, the CSV, the vectors and the page are read from the read-only bundle. The function says at start-up which retrieval it is on: `retrieval: 6 card vectors, model gemini, dim 3072`, or `retrieval: BM25 alone (no store, embedder gemini)` in the runtime logs.
+- **The function sleeps when idle.** The first request after a quiet spell pays a cold start of a second or two, including the one-time card check at import.
+
+`python api/index.py` runs the same application locally on `http://127.0.0.1:8000` (or `PORT`), so the deployment can be checked before it is made. `askboard/serve.py` is untouched and is still what `python -m askboard.serve` runs.
 
 ## The eval
 

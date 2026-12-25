@@ -15,8 +15,12 @@
 slug: egypt_houses
 name: Egypt Houses
 title: سوق العقارات في مصر
+# Every chip is a question the pipeline answers from the cards, checked on the
+# live deployment: the market median (HS-001), the city with the highest rate
+# (HS-002), the apartment rate (HS-006) and one computed slice (Maadi, which no
+# card states, so the compute tool runs the price-per-m2 recipe for it).
 suggestions:
   - إيه وسيط سعر المتر للشقق؟
   - إيه أعلى سعر للمتر في أي مدينة؟
-  - إيه الإيجار في المعادي؟
-  - إيه الوضع في السوق؟
+  - إيه وسيط سعر الطلب لكل الوحدات؟
+  - إيه وسيط سعر المتر في المعادي؟

@@ -86,6 +86,46 @@ class ComputedSourceTests(unittest.TestCase):
         self.assertIn(computed_value, result.answer)
 
 
+    def test_a_computed_answer_keeps_only_the_sentence_that_states_the_value(self):
+        # A computed value answers a slice no card states, so the card's So what is
+        # about another slice; it must not ride along with the number.
+        class _TwoSentences:
+            name = "fake"
+
+            def complete(self, system: str, user: str, max_tokens: int = 800) -> str:
+                return (
+                    "وسيط سعر المتر في المعادي هو 9,403 EGP للمتر بناءً على الحساب من البيانات [HS-002]. "
+                    "الساحل بيتسعّر زي القاهرة الكبيرة: 22,581 EGP للمتر [HS-002]."
+                )
+
+            def embed(self, texts):
+                return [[1.0] for _ in texts]
+
+        computed = ComputeResult(
+            9403.0, "median(Price / Area) filters={'City': 'Maadi'}", 104, True, None, "HS-002"
+        )
+        out = analyst.run(SLICE_QUESTION, [Hit(CARDS["HS-002"], 1.0, 1.0)], computed, llm=_TwoSentences())
+        self.assertIn("9,403", out.answer)
+        self.assertNotIn("22,581", out.answer)
+        self.assertNotIn("الساحل", out.answer)
+
+    def test_a_computed_answer_that_never_names_the_value_is_left_as_it_is(self):
+        class _NoNumber:
+            name = "fake"
+
+            def complete(self, system: str, user: str, max_tokens: int = 800) -> str:
+                return "The cards do not cover that question."
+
+            def embed(self, texts):
+                return [[1.0] for _ in texts]
+
+        computed = ComputeResult(
+            9403.0, "median(Price / Area) filters={'City': 'Maadi'}", 104, True, None, "HS-002"
+        )
+        out = analyst.run(SLICE_QUESTION, [Hit(CARDS["HS-002"], 1.0, 1.0)], computed, llm=_NoNumber())
+        self.assertEqual(out.answer, "The cards do not cover that question.")
+
+
 class _Response:
     """The small part of an HTTP response `_post_json` reads."""
 
