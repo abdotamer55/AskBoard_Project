@@ -178,10 +178,16 @@ One implementation of the API, two hosts:
   the status codes and the CORS header are the local server's, and
   `tests/test_vercel_wsgi.py` holds the two to the same contract.
 
-A serverless host changes two things, and only these: the history is the memory
-of the instance that answered (empty after a cold start, not shared), and
-nothing is written to disk, so retrieval runs on BM25 alone in the deployed
-bundle. The page does not call `/api/history`, so neither one shows.
+A serverless host changes three things, and only these. The history is the
+memory of the instance that answered (empty after a cold start, not shared).
+Nothing is written at runtime. And `data/vectors.json` is not in the repository,
+so `vercel.json` builds it during the deploy: its build command runs
+`tools/build_cards.py` with the project's environment, which writes the store
+into the bundle - one embedding request over the six cards per deploy, not per
+question. That command cannot fail a deploy: a missing key, a provider error or
+a missing interpreter still exits 0, and the deployment serves on BM25 alone.
+The function logs which retrieval it is on at start-up, so a deploy that quietly
+lost its vectors says so in the runtime logs. The page does not call `/api/history`, so neither one shows.
 
 ## The data, the vocabulary and the labels
 
