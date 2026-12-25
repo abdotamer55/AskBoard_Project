@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from askboard import config, pipeline
-from askboard.guardrails.budget import BudgetExceeded
+from askboard.guardrails.budget import Budget, BudgetExceeded
 from askboard.llm import MockLLM
 from askboard.models import TRACE_STEPS, PipelineResult
 
@@ -109,9 +109,12 @@ class PipelineContractTests(unittest.TestCase):
                 pipeline.run(GOOD_Q, llm=MockLLM())
 
     def test_a_slice_no_card_states_is_computed_then_refused_if_never_stated(self):
-        # The offline mock quotes a card line and cannot state the computed value,
-        # so the Critic refuses rather than let North Coast's number answer for Maadi.
-        r = pipeline.run("What is the median price per m2 in Maadi?", llm=MockLLM())
+        # The offline mock cannot state the computed value: it declines first, then
+        # quotes a whole card line, so the Critic refuses rather than let North Coast's
+        # number answer for Maadi. The cap is raised because the mock quotes a full
+        # card line, which is far longer than a real answer (see test_computed_decline).
+        r = pipeline.run("What is the median price per m2 in Maadi?", llm=MockLLM(),
+                         budget=Budget(max_rounds=2, max_tokens=20000))
         self.assert_shape(r)
         self.assertIn("compute", [e["step"] for e in r.trace])
         self.assertTrue(r.refused)
