@@ -24,7 +24,7 @@ from wsgiref.simple_server import WSGIRequestHandler, make_server
 
 from askboard import pipeline
 from askboard.guardrails.budget import BudgetExceeded
-from askboard.llm import MockLLM
+from askboard.llm import MODEL_UNAVAILABLE_AR, MockLLM, ModelUnavailable
 from askboard.models import PipelineResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -209,6 +209,14 @@ class ApiErrorTests(unittest.TestCase):
             raise RuntimeError("secret internals")
 
         self.assertEqual(self.post(self.app_with(boom)), (500, {"error": "internal error"}))
+
+    def test_every_model_failing_is_the_arabic_message_not_internal_error(self):
+        def unavailable(question):
+            raise ModelUnavailable(MODEL_UNAVAILABLE_AR)
+
+        status, body = self.post(self.app_with(unavailable))
+        self.assertEqual(status, 503)
+        self.assertEqual(body, {"error": MODEL_UNAVAILABLE_AR})
 
     def test_budget_exceeded_is_a_refusal_in_the_language_of_the_question(self):
         def over(question):
