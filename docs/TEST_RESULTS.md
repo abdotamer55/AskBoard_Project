@@ -57,8 +57,14 @@ change, not a code change.
 - **A real model.** Every number here is the mock. The live deployment runs
   `ASKBOARD_LLM=gemini`; it is checked by asking it, not by this table.
 - **The vector half of retrieval.** `data/vectors.json` is gitignored, so CI and
-  a fresh clone retrieve with BM25 alone. With a store present, the 0.6 BM25 /
-  0.4 vectors mix leaves all 17 cases as expected (checked locally with a
-  stand-in embedder on 25 December 2026, 7 rounds and 12,999 tokens); the
-  quality of a real embedding model's vectors is not something the golden set
-  measures.
+  a fresh clone retrieve with BM25 alone, and the golden set above is a BM25
+  run. With a store present, the 0.6 BM25 / 0.4 vectors mix leaves all 17 cases
+  as expected (checked locally with a stand-in embedder on 25 December 2026, 7
+  rounds and 12,999 tokens); the quality of a real embedding model's vectors is
+  not something the golden set measures. The deployed bundle does carry a real
+  store, built by the deploy (6 cards, model gemini, dim 3072), so the live
+  deployment retrieves hybrid while CI stays on BM25. The live checks on 25
+  December 2026: the four chips answer with the right cards, the computed Maadi
+  slice answers 9,403 EGP, `What is the rental yield in Cairo?` and `Who is the
+  best player?` refuse with `metric_not_covered` and 0 tokens, and `إيه الوضع في
+  السوق؟` asks one clarifying question.
