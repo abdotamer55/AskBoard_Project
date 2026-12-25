@@ -8,7 +8,8 @@ import urllib.request
 
 from askboard import serve
 from askboard.guardrails.budget import BudgetExceeded
-from askboard.llm import MockLLM
+from askboard.llm import MODEL_UNAVAILABLE_AR as ModelUnavailableMessage
+from askboard.llm import MockLLM, ModelUnavailable
 from askboard.models import PipelineResult
 from askboard import pipeline
 
@@ -107,6 +108,14 @@ class ApiErrorTests(unittest.TestCase):
             raise RuntimeError("secret internals")
         status, body = self.post(self.serve_with(boom))
         self.assertEqual((status, body), (500, {"error": "internal error"}))
+
+    def test_every_model_failing_is_the_arabic_message_not_internal_error(self):
+        def unavailable(question):
+            raise ModelUnavailable(ModelUnavailableMessage)
+        status, body = self.post(self.serve_with(unavailable))
+        self.assertEqual(status, 503)
+        self.assertEqual(body, {"error": ModelUnavailableMessage})
+        self.assertIn("جرّب", body["error"])
 
     def test_budget_exceeded_is_a_refusal_not_an_error(self):
         def over(question):
