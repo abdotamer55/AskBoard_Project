@@ -1,10 +1,26 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python3 tools/build_cards.py || python tools/build_cards.py || echo 'vectors: build step did not run, the deploy continues on BM25'",
   "rewrites": [
-    { "source": "/api/:path*", "destination": "/api" },
-    { "source": "/", "destination": "/web/index.html" },
-    { "source": "/styles.css", "destination": "/web/styles.css" },
-    { "source": "/app.js", "destination": "/web/app.js" },
-    { "source": "/assets/fonts/:path*", "destination": "/web/assets/fonts/:path*" }
+    {
+      "source": "/api/:path*",
+      "destination": "/api"
+    },
+    {
+      "source": "/",
+      "destination": "/web/index.html"
+    },
+    {
+      "source": "/styles.css",
+      "destination": "/web/styles.css"
+    },
+    {
+      "source": "/app.js",
+      "destination": "/web/app.js"
+    },
+    {
+      "source": "/assets/fonts/:path*",
+      "destination": "/web/assets/fonts/:path*"
+    }
   ]
 }
