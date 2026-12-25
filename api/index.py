@@ -211,6 +211,33 @@ except Exception:  # noqa: BLE001
     _LOG.exception("could not read the cards at start-up")
 
 
+# Say which retrieval this function is running on. The build step runs
+# tools/build_cards.py, which writes data/vectors.json when the model answers;
+# when it cannot, the deploy still ships and retrieval is BM25 alone, which is
+# the documented fallback rather than a broken deploy. This line is how that
+# shows up in the runtime logs instead of staying invisible.
+try:
+    from askboard import embed
+    from askboard.cards import load_cards
+    from askboard.llm import get_llm
+
+    _store = embed.load_vectors()
+    _embedder = getattr(get_llm(), "name", "")
+    if embed.vectors_are_current(_store, load_cards(), _embedder):
+        _LOG.info(
+            "retrieval: %s card vectors, model %s, dim %s",
+            _store.get("cards"), _store.get("model"), _store.get("dim"),
+        )
+    else:
+        _LOG.warning(
+            "retrieval: BM25 alone (%s store, embedder %s)",
+            "no" if not _store else "stale",
+            _embedder,
+        )
+except Exception:  # noqa: BLE001 - a diagnostic must never stop the app
+    _LOG.exception("could not read the vector store at start-up")
+
+
 if __name__ == "__main__":  # a local run of the same app, for a check before deploying
     from wsgiref.simple_server import make_server
 
