@@ -2,6 +2,10 @@
   <img src="assets/askboard-banner.png" alt="AskBoard — Ask your data. Trust every number." width="100%">
 </p>
 
+<p align="center">
+  <a href="https://ask-board-project.vercel.app/"><b>Live demo: ask-board-project.vercel.app</b></a>
+</p>
+
 # AskBoard
 
 AskBoard answers questions about a fixed set of insight cards. It never invents a number: every figure in an answer has to appear in a card that the answer cites, and when the cards do not cover the question the system refuses or asks one clarifying question instead of guessing.
